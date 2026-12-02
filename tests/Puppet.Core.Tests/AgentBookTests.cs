@@ -40,6 +40,42 @@ namespace Puppet.Core.Tests
         }
 
         [Fact]
+        public void Status_message_is_one_entry_updated_in_place()
+        {
+            string id = "T-" + Guid.NewGuid().ToString("N");
+            AgentBook.AppendStatus(id, "Worker · D:\\w · model", reset: true);
+            AgentBook.AppendStatus(id, "标题：改界面");
+            AgentBook.AppendStatus(id, "标题：改界面");
+            AgentBook.AppendStatus(id, "轮次结束（正常）");
+
+            var status = Assert.Single(AgentBook.GetChat(from: id));
+            Assert.True(status.Status);
+            Assert.Equal("Worker · D:\\w · model\n标题：改界面\n轮次结束（正常）", status.Text);
+            Assert.Equal(status.Text, AgentBook.StatusOf(id));
+
+            AgentBook.AppendStatus(id, "Worker · D:\\w2 · model", reset: true);
+            Assert.Equal("Worker · D:\\w2 · model", Assert.Single(AgentBook.GetChat(from: id)).Text);
+        }
+
+        [Fact]
+        public void TouchStatus_refreshes_time_without_touching_text()
+        {
+            string id = "T-" + Guid.NewGuid().ToString("N");
+            AgentBook.AppendStatus(id, "Worker · D:\\w", reset: true);
+            var status = Assert.Single(AgentBook.GetChat(from: id));
+            string text = status.Text;
+            DateTime before = status.At;
+
+            System.Threading.Thread.Sleep(50);
+            Assert.True(AgentBook.TouchStatus(id));
+
+            var after = Assert.Single(AgentBook.GetChat(from: id));
+            Assert.Equal(text, after.Text);
+            Assert.True(after.At > before);
+            Assert.False(AgentBook.TouchStatus(id + "-none"));
+        }
+
+        [Fact]
         public void Prune_drops_messages_and_registrations_older_than_retention()
         {
             string id = "T-" + Guid.NewGuid().ToString("N");

@@ -387,7 +387,7 @@ namespace Puppet.Core.Web
 
         /// <summary>只读协调/轮询端点：未显式提供 agentOp 时保留上一次真实操作，避免 doing 被轮询覆盖。</summary>
         private static bool IsCoordinationPath(string path) => path is
-            "/agent/book" or "/agent/book/heartbeat" or "/agent/book/release" or
+            "/agent/book" or "/agent/book/heartbeat" or "/agent/book/release" or "/agent/book/status" or
             "/agent/chat" or
             "/agent/lock/status" or "/agent/registry" or "/agent/usage" or "/agent/hints" or
             "/agent/logs" or "/agent/capabilities" or "/agent/probe" or
@@ -425,7 +425,8 @@ namespace Puppet.Core.Web
         private const string ChatHint =
             "Conversation is kept in memory for this app run. GET /agent/chat?tail=20 reads the last 20; " +
             "filter with &q=<keyword>, &since=<yyyy-MM-dd HH:mm:ss>, &until=<...>, &from=<agentId>, &to=<agentId>; tail=0 returns all. " +
-            "Send with agentSay=<text> (alias agentHelp), optionally agentSayTo=<agentId>.";
+            "Send with agentSay=<text> (alias agentHelp), optionally agentSayTo=<agentId>. " +
+            "A host-maintained status message per agent is kept as one entry (status=true): POST /agent/book/status {id,status,reset} appends to it.";
 
         /// <summary>单个同伴视图：数值字段名自解释（idleSeconds/estimatedWaitSeconds），状态语义用自然语言表达。</summary>
         private sealed record PeerView(string Id, string Instance, string Site, string Doing, string Purpose,
@@ -470,7 +471,8 @@ namespace Puppet.Core.Web
                 ["agentId"] = chat.Last.AgentId,
                 ["text"] = chat.Last.Text,
                 ["to"] = chat.Last.To,
-                ["at"] = chat.Last.At
+                ["at"] = chat.Last.At,
+                ["status"] = chat.Last.Status
             },
             ["summary"] = chat.Summary
         };
@@ -582,6 +584,7 @@ namespace Puppet.Core.Web
                     lastMessage = string.IsNullOrEmpty(a.LastMessage) ? null : a.LastMessage,
                     lastMessageAt = a.LastMessageAt,
                     messageTo = string.IsNullOrEmpty(a.MessageTo) ? null : a.MessageTo,
+                    status = AgentBook.StatusOf(a.Id),
                     // 旧字段保留以兼容既有调用方，等价于 lastMessage
                     seeksHelp = string.IsNullOrEmpty(a.LastMessage) ? null : a.LastMessage,
                     helpUpdatedAt = a.LastMessageAt,
@@ -615,13 +618,35 @@ namespace Puppet.Core.Web
                 LockMode lm = LockMode.None;
                 if (!string.IsNullOrEmpty(lmStr)) Enum.TryParse(lmStr, true, out lm);
                 var step = body?["step"]?.ToString();
+                var status = body?["status"]?.ToString();
+                var statusReset = body?["statusReset"]?.ToString() == "true";
 
                 if (!string.IsNullOrEmpty(id))
                 {
                     req.Queries["agentId"] = id;
                     AgentBook.Heartbeat(id, purp, op, wait, "unknown", site, lm, note, message, messageTo, step);
+                    if (!string.IsNullOrWhiteSpace(status)) AgentBook.AppendStatus(id, status, statusReset);
                 }
 
+                req.Response.Buffer = Encoding.UTF8.GetBytes(Utils.ToJson(new { ok = true }));
+                req.Response.SetJsonContent();
+                return true;
+            }
+
+            // 只改状态消息，不动心跳/等待时间：标题更新、轮次结束这类事件由宿主补进那一条消息。
+            if (req.Path == "/agent/book/status" && req.Method == "POST")
+            {
+                var body = ParseJsonBody(req.InputStream);
+                var id = body?["id"]?.ToString();
+                var text = body?["status"]?.ToString() ?? body?["text"]?.ToString();
+                var reset = body?["reset"]?.ToString() == "true";
+                var touch = body?["touch"]?.ToString() == "true";
+
+                if (string.IsNullOrEmpty(id)) { req.Response.StatusCode = 400; return true; }
+
+                req.Queries["agentId"] = id;
+                if (touch) AgentBook.TouchStatus(id);
+                else AgentBook.AppendStatus(id, text, reset);
                 req.Response.Buffer = Encoding.UTF8.GetBytes(Utils.ToJson(new { ok = true }));
                 req.Response.SetJsonContent();
                 return true;
@@ -681,7 +706,7 @@ namespace Puppet.Core.Web
                 ok = true,
                 total = matched.Count,
                 returned = shown.Count,
-                messages = shown.Select(m => new { seq = m.Seq, agentId = m.AgentId, text = m.Text, to = m.To, at = m.At })
+                messages = shown.Select(m => new { seq = m.Seq, agentId = m.AgentId, text = m.Text, to = m.To, at = m.At, status = m.Status })
             }));
             req.Response.SetJsonContent();
             return true;

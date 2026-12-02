@@ -37,6 +37,8 @@ namespace Puppet.Core
         public string Text { get; set; }
         public string To { get; set; }
         public DateTime At { get; set; }
+        /// <summary>宿主维护的会话状态消息：每个会话只有一条，内容随状态变化改写。</summary>
+        public bool Status { get; set; }
     }
 
     public sealed class ChatOverview
@@ -152,6 +154,81 @@ namespace Puppet.Core
                 AppendMessage(agentId, message, messageTo ?? _agents[agentId].MessageTo, DateTime.Now);
 
             CleanupStale();
+        }
+
+        /// <summary>
+        /// 会话状态消息：每个会话在留言板上只有一条，宿主不断改写它（不追加新消息），
+        /// 内容是一段简短日志（创建信息、标题、轮次结束）。reset=true 用新的开头替换整条；
+        /// 同样的最后一行不重复追加；超长时保留尾部。
+        /// </summary>
+        public static void AppendStatus(string agentId, string text, bool reset = false)
+        {
+            if (string.IsNullOrEmpty(agentId) || string.IsNullOrWhiteSpace(text)) return;
+            text = text.Trim();
+            if (text.Length > MaxChatTextLength) text = text[^MaxChatTextLength..];
+            Prune(DateTime.Now);
+
+            lock (_chatLock)
+            {
+                ChatMessage status = null;
+                for (int i = _chat.Count - 1; i >= 0; i--)
+                {
+                    if (!_chat[i].Status || !string.Equals(_chat[i].AgentId, agentId, StringComparison.Ordinal)) continue;
+                    status = _chat[i];
+                    break;
+                }
+
+                if (status == null)
+                {
+                    status = new ChatMessage { Seq = ++_chatSeq, AgentId = agentId, To = "", Status = true };
+                    _chat.Add(status);
+                }
+                else if (!reset && (string.Equals(status.Text, text, StringComparison.Ordinal)
+                    || status.Text?.EndsWith("\n" + text, StringComparison.Ordinal) == true))
+                {
+                    status.At = DateTime.Now;
+                    return;
+                }
+
+                status.Text = reset || string.IsNullOrEmpty(status.Text) ? text : status.Text + "\n" + text;
+                if (status.Text.Length > MaxChatTextLength)
+                    status.Text = "…\n" + status.Text[^(MaxChatTextLength - 2)..];
+                status.At = DateTime.Now;
+                while (_chat.Count > MaxChatMessages) _chat.RemoveAt(0);
+            }
+        }
+
+        /// <summary>
+        /// 只刷新状态消息的时间戳（会话还开着、这一分钟没有事件）：内容不变，
+        /// 免得空闲会话的自述条目被保留期清掉。没有状态消息时什么也不做。
+        /// </summary>
+        public static bool TouchStatus(string agentId)
+        {
+            if (string.IsNullOrEmpty(agentId)) return false;
+            Prune(DateTime.Now);
+            lock (_chatLock)
+            {
+                for (int i = _chat.Count - 1; i >= 0; i--)
+                {
+                    if (!_chat[i].Status || !string.Equals(_chat[i].AgentId, agentId, StringComparison.Ordinal)) continue;
+                    _chat[i].At = DateTime.Now;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>某会话当前的状态消息文本；没有返回 null。</summary>
+        public static string StatusOf(string agentId)
+        {
+            if (string.IsNullOrEmpty(agentId)) return null;
+            lock (_chatLock)
+            {
+                for (int i = _chat.Count - 1; i >= 0; i--)
+                    if (_chat[i].Status && string.Equals(_chat[i].AgentId, agentId, StringComparison.Ordinal))
+                        return _chat[i].Text;
+            }
+            return null;
         }
 
         public static bool CanShutdown(string agentId, int waitTimeoutSec = 30)
