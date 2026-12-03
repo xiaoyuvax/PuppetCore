@@ -74,17 +74,24 @@ namespace Puppet.Core
                 entry.LastActiveAt = DateTime.Now;
         }
 
-        /// <summary>按名称解析实例</summary>
+        /// <summary>按名称解析实例；精确未命中时按忽略大小写再找一次（上游工具可能改写了大小写）。</summary>
         public static IPuppet Resolve(string name)
         {
             if (string.IsNullOrEmpty(name)) return null;
-            if (_instances.TryGetValue(name, out var entry) && entry.Ref.TryGetTarget(out var target))
+            string keyHit = name;
+            if (!_instances.TryGetValue(keyHit, out var entry))
+            {
+                keyHit = _instances.Keys.FirstOrDefault(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase));
+                if (keyHit == null || !_instances.TryGetValue(keyHit, out entry))
+                    return null;
+            }
+            if (entry.Ref.TryGetTarget(out var target))
             {
                 entry.LastActiveAt = DateTime.Now;
-                PuppetUsage.Track("resolve", name);
+                PuppetUsage.Track("resolve", keyHit);
                 return target;
             }
-            _instances.TryRemove(name, out _);
+            _instances.TryRemove(keyHit, out _);
             return null;
         }
 
