@@ -40,6 +40,21 @@ namespace Puppet.Core.Tests
         }
 
         [Fact]
+        public void Empty_purpose_does_not_erase_the_registered_one()
+        {
+            // 会话登记（Created/Opening）写一次 purpose；之后每次工具步骤心跳只带 id/step，
+            // 若把空串当成新值写回，留言板上就再也认不出这是哪个工作区的会话（私信/同伴判断全失效）
+            string id = "T-" + Guid.NewGuid().ToString("N");
+            AgentBook.Heartbeat(id, "Loop 会话 · D:\\ws", "", 60, "unit");
+            AgentBook.Heartbeat(id, "", "", 60, "unit", step: "step1");
+            AgentBook.Heartbeat(id, null, null, 60, "unit", step: "step2");
+
+            var info = AgentBook.GetAll(includeStale: true).Single(a => a.Id == id);
+            Assert.Equal("Loop 会话 · D:\\ws", info.Purpose);
+            AgentBook.Release(id);
+        }
+
+        [Fact]
         public void Status_message_is_one_entry_updated_in_place()
         {
             string id = "T-" + Guid.NewGuid().ToString("N");

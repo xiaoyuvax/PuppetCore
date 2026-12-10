@@ -378,7 +378,9 @@ namespace Puppet.Core.Web
             if (string.IsNullOrEmpty(operation))
                 operation = IsCoordinationPath(req.Path) ? null : req.Path;
 
-            AgentBook.Heartbeat(agentId, req.Queries?["agentPurpose"] ?? "",
+            // purpose 缺省必须传 null（不能传 ""）：空串会把板上登记的工作区抹掉，
+            // 之后同工作区同伴判断与私信投递都认不出这个会话
+            AgentBook.Heartbeat(agentId, req.Queries?["agentPurpose"],
                 operation, ParseInt(req.Queries?["agentWaitEst"], 0),
                 instanceName ?? "unknown", site, lockMode, req.Queries?["agentNote"],
                 req.Queries?["agentSay"] ?? req.Queries?["agentHelp"],

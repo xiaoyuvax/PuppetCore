@@ -113,7 +113,7 @@ namespace Puppet.Core
                 },
                 (_, existing) =>
                 {
-                    existing.Purpose = purpose ?? existing.Purpose;
+                    existing.Purpose = string.IsNullOrEmpty(purpose) ? existing.Purpose : purpose;
                     existing.Operation = operation ?? existing.Operation;
                     existing.EstimatedWaitSeconds = estWaitSec;
                     existing.Status = estWaitSec > 0 ? AgentStatus.Active : AgentStatus.Idle;
