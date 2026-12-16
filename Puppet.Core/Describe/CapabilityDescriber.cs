@@ -45,7 +45,7 @@ namespace Puppet.Core.Describe
             if (values) FillPropertyValues(target, type, doc.Properties);
 
             return format == DescribeFormat.Json
-                ? Utils.ToJson(doc, compact: true)
+                ? Serialization.Json.Serialize(doc)
                 : ToMarkdown(doc);
         }
 

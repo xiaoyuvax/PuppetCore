@@ -1,7 +1,6 @@
 using System.Reflection;
 using System.Text;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Puppet.Core.AppAgent;
 using Puppet.Core.Describe;
 using Puppet.Core.Extentions;
@@ -47,7 +46,7 @@ namespace Puppet.Core.Web
                 {
                     PuppetUsage.Error("mcp", $"{req.Method} {req.Path}", ex);
                     req.Response.StatusCode = 500;
-                    req.Response.Buffer = Encoding.UTF8.GetBytes(Utils.ToJson(new { ok = false, err = ex.Message }));
+                    req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(new { ok = false, err = ex.Message }));
                     req.Response.SetJsonContent();
                     EnsureUtf8JsonContentType(ref req);
                     return true;
@@ -66,7 +65,7 @@ namespace Puppet.Core.Web
             {
                 PuppetUsage.Error("endpoint", $"{req.Method} {req.Path}", ex);
                 req.Response.StatusCode = 500;
-                req.Response.Buffer = Encoding.UTF8.GetBytes(Utils.ToJson(new { ok = false, err = ex.Message }));
+                req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(new { ok = false, err = ex.Message }));
                 req.Response.SetJsonContent();
                 EnsureUtf8JsonContentType(ref req);
                 return true;
@@ -102,7 +101,7 @@ namespace Puppet.Core.Web
                     keyword: req.Queries["keyword"],
                     offset: ParseInt(req.Queries["offset"], 0),
                     limit: ParseInt(req.Queries["limit"], 0));
-                req.Response.Buffer = Encoding.UTF8.GetBytes(Utils.ToJson(result));
+                req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(result));
                 req.Response.SetJsonContent();
                 return true;
             }
@@ -112,7 +111,7 @@ namespace Puppet.Core.Web
             {
                 if (!PuppetKeyVault.AuthorizeGlobal(key)) { req.Response.SetStatus404(); return true; }
                 var newKey = PuppetKeyVault.RefreshKey();
-                req.Response.Buffer = Encoding.UTF8.GetBytes(Utils.ToJson(new { ok = true, newKey }));
+                req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(new { ok = true, newKey }));
                 req.Response.SetJsonContent();
                 return true;
             }
@@ -122,7 +121,7 @@ namespace Puppet.Core.Web
             {
                 if (!PuppetKeyVault.AuthorizeGlobal(key)) { req.Response.SetStatus404(); return true; }
                 var counts = PuppetUsage.Counts();
-                req.Response.Buffer = Encoding.UTF8.GetBytes(Utils.ToJson(new
+                req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(new
                 {
                     ok = true,
                     total = PuppetUsage.Total(),
@@ -167,7 +166,7 @@ namespace Puppet.Core.Web
                         if (notes.Count > 0)
                             allNotes.Add(new { instance = instance.AgentInstanceName, notes });
                     }
-                    req.Response.Buffer = Encoding.UTF8.GetBytes(Utils.ToJson(new { ok = true, instances = allNotes }));
+                    req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(new { ok = true, instances = allNotes }));
                 }
                 else
                 {
@@ -175,7 +174,7 @@ namespace Puppet.Core.Web
                     else if (target == null && !PuppetKeyVault.AuthorizeGlobal(key)) { req.Response.SetStatus404(); return true; }
 
                     var notes = target != null ? ExtractNotes(target) : new List<object>();
-                    req.Response.Buffer = Encoding.UTF8.GetBytes(Utils.ToJson(new { ok = true, instance = name, notes }));
+                    req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(new { ok = true, instance = name, notes }));
                 }
                 req.Response.SetJsonContent();
                 return true;
@@ -200,7 +199,7 @@ namespace Puppet.Core.Web
                 {
                     if (!PuppetKeyVault.AuthorizeGlobal(key)) { req.Response.SetStatus404(); return true; }
                     var names = WimaLogger.LogBook.Keys.OrderBy(k => k).ToArray();
-                    req.Response.Buffer = Encoding.UTF8.GetBytes(Utils.ToJson(names));
+                    req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(names));
                 }
                 else
                 {
@@ -290,7 +289,7 @@ namespace Puppet.Core.Web
                         var paths = SplitCsv(req.Queries["paths"]);
                         if (paths is not { Length: > 0 } && string.IsNullOrEmpty(req.Queries["path"]))
                         {
-                            req.Response.Buffer = Encoding.UTF8.GetBytes(Utils.ToJson(new
+                            req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(new
                             {
                                 ok = false,
                                 code = "path-required",
@@ -302,9 +301,9 @@ namespace Puppet.Core.Web
                         }
                         if (paths is { Length: > 0 })
                         {
-                            var results = new JArray(paths.Select(p => JToken.Parse(target.GetProperty(p))));
-                            var batch = new JObject { ["ok"] = true, ["results"] = results };
-                            req.Response.Buffer = Encoding.UTF8.GetBytes(batch.ToString(Formatting.None));
+                            var results = new JsonArray(paths.Select(p => JsonNode.Parse(target.GetProperty(p))).ToArray());
+                            var batch = new JsonObject { ["ok"] = true, ["results"] = results };
+                            req.Response.Buffer = Encoding.UTF8.GetBytes(batch.ToJsonString(Serialization.Json.Compact));
                             break;
                         }
                         req.Response.Buffer = Encoding.UTF8.GetBytes(target.GetProperty(req.Queries["path"]));
@@ -316,7 +315,7 @@ namespace Puppet.Core.Web
                         var parsed = ParseSetBody(req.InputStream);
                         if (string.IsNullOrEmpty(parsed.path))
                         {
-                            req.Response.Buffer = Encoding.UTF8.GetBytes(Utils.ToJson(new
+                            req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(new
                             {
                                 ok = false,
                                 code = "path-required",
@@ -337,7 +336,7 @@ namespace Puppet.Core.Web
                     }
                 default:
                     req.Response.StatusCode = 404;
-                    req.Response.Buffer = Encoding.UTF8.GetBytes(Utils.ToJson(new
+                    req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(new
                     {
                         ok = false,
                         code = "unknown-route",
@@ -461,13 +460,13 @@ namespace Puppet.Core.Web
         }
 
         /// <summary>对话概况（最后一条 + 计数/时间概况），供各响应与 /agent/book 复用。</summary>
-        private static JObject ToChatJson(ChatOverview chat) => chat.Last == null ? null : new JObject
+        private static JsonObject ToChatJson(ChatOverview chat) => chat.Last == null ? null : new JsonObject
         {
             ["messages"] = chat.Messages,
             ["agents"] = chat.Agents,
             ["firstAt"] = chat.FirstAt,
             ["lastAt"] = chat.LastAt,
-            ["last"] = new JObject
+            ["last"] = new JsonObject
             {
                 ["seq"] = chat.Last.Seq,
                 ["agentId"] = chat.Last.AgentId,
@@ -509,10 +508,11 @@ namespace Puppet.Core.Web
             {
                 try
                 {
-                    var obj = JObject.Parse(text);
+                    var obj = JsonNode.Parse(text) as JsonObject;
+                    if (obj == null) return;
                     if (peers.Length > 0)
                     {
-                        obj["peers"] = new JArray(peers.Select(p => new JObject
+                        obj["peers"] = new JsonArray(peers.Select(p => (JsonNode)new JsonObject
                         {
                             ["id"] = p.Id,
                             ["instance"] = p.Instance,
@@ -533,7 +533,7 @@ namespace Puppet.Core.Web
                             ["seeksHelp"] = p.LastMessage,
                             ["helpUpdatedAt"] = p.LastMessageAt,
                             ["helpTo"] = p.MessageTo
-                        }));
+                        }).ToArray());
                         obj["peersHint"] = hint;
                     }
                     if (chat.Last != null)
@@ -541,7 +541,7 @@ namespace Puppet.Core.Web
                         obj["chat"] = ToChatJson(chat);
                         obj["chatHint"] = ChatHint;
                     }
-                    req.Response.Buffer = Encoding.UTF8.GetBytes(obj.ToString(Formatting.None));
+                    req.Response.Buffer = Encoding.UTF8.GetBytes(obj.ToJsonString(Serialization.Json.Compact));
                     return;
                 }
                 catch { /* 非合法 JSON，走文本追加 */ }
@@ -594,7 +594,7 @@ namespace Puppet.Core.Web
                     // 旧枚举字段保留以兼容既有调用方；新调用方请使用上面的自解释字段
                     a.Status, a.CurrentLockMode, a.RegisteredAt, a.LastHeartbeatAt
                 });
-                req.Response.Buffer = Encoding.UTF8.GetBytes(Utils.ToJson(new
+                req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(new
                 {
                     ok = true,
                     agents,
@@ -630,7 +630,7 @@ namespace Puppet.Core.Web
                     if (!string.IsNullOrWhiteSpace(status)) AgentBook.AppendStatus(id, status, statusReset);
                 }
 
-                req.Response.Buffer = Encoding.UTF8.GetBytes(Utils.ToJson(new { ok = true }));
+                req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(new { ok = true }));
                 req.Response.SetJsonContent();
                 return true;
             }
@@ -649,7 +649,7 @@ namespace Puppet.Core.Web
                 req.Queries["agentId"] = id;
                 if (touch) AgentBook.TouchStatus(id);
                 else AgentBook.AppendStatus(id, text, reset);
-                req.Response.Buffer = Encoding.UTF8.GetBytes(Utils.ToJson(new { ok = true }));
+                req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(new { ok = true }));
                 req.Response.SetJsonContent();
                 return true;
             }
@@ -674,7 +674,7 @@ namespace Puppet.Core.Web
                     else AgentBook.Leave(id, farewell);
                 }
 
-                req.Response.Buffer = Encoding.UTF8.GetBytes(Utils.ToJson(new { ok = true, canShutdown }));
+                req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(new { ok = true, canShutdown }));
                 req.Response.SetJsonContent();
                 return true;
             }
@@ -703,7 +703,7 @@ namespace Puppet.Core.Web
 
             var matched = AgentBook.GetChat(since, until, req.Queries?["q"], req.Queries?["from"], req.Queries?["to"]);
             var shown = tail > 0 && matched.Count > tail ? matched.GetRange(matched.Count - tail, tail) : matched;
-            req.Response.Buffer = Encoding.UTF8.GetBytes(Utils.ToJson(new
+            req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(new
             {
                 ok = true,
                 total = matched.Count,
@@ -739,7 +739,7 @@ namespace Puppet.Core.Web
                 req.Queries["agentId"] = agentId;
                 Enum.TryParse(modeStr, true, out LockMode mode);
                 var ok = SiteLock.TryAcquire(site, agentId, mode, timeout);
-                req.Response.Buffer = Encoding.UTF8.GetBytes(Utils.ToJson(new { ok }));
+                req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(new { ok }));
                 req.Response.SetJsonContent();
                 return true;
             }
@@ -755,7 +755,7 @@ namespace Puppet.Core.Web
 
                 req.Queries["agentId"] = agentId;
                 SiteLock.Release(site, agentId);
-                req.Response.Buffer = Encoding.UTF8.GetBytes(Utils.ToJson(new { ok = true }));
+                req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(new { ok = true }));
                 req.Response.SetJsonContent();
                 return true;
             }
@@ -771,12 +771,12 @@ namespace Puppet.Core.Web
                         @lock = AgentBook.DescribeLock(status.Mode),
                         status.Mode
                     });
-                    req.Response.Buffer = Encoding.UTF8.GetBytes(Utils.ToJson(new { ok = true, locks = all }));
+                    req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(new { ok = true, locks = all }));
                 }
                 else
                 {
                     var status = SiteLock.GetStatus(site);
-                    req.Response.Buffer = Encoding.UTF8.GetBytes(Utils.ToJson(new
+                    req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(new
                     {
                         ok = true,
                         @lock = status,
@@ -790,13 +790,13 @@ namespace Puppet.Core.Web
             return false;
         }
 
-        private static JObject ParseJsonBody(Stream input)
+        private static JsonObject ParseJsonBody(Stream input)
         {
             if (input == null || !input.CanRead) return null;
             using var reader = new StreamReader(input, Encoding.UTF8, false);
             var body = reader.ReadToEnd();
             if (string.IsNullOrEmpty(body)) return null;
-            try { return JObject.Parse(body); } catch { return null; }
+            try { return JsonNode.Parse(body) as JsonObject; } catch { return null; }
         }
 
         private static string ExtractKey(WebRequest req)
@@ -821,18 +821,12 @@ namespace Puppet.Core.Web
             if (string.IsNullOrEmpty(body)) return Array.Empty<object>();
             try
             {
-                var arr = JArray.Parse(body);
-                return arr.Cast<object>().ToArray();
+                var arr = JsonNode.Parse(body) as JsonArray;
+                if (arr != null) return arr.Select(n => (object)n).ToArray();
+                var token = JsonNode.Parse(body);
+                return token == null ? Array.Empty<object>() : new object[] { token };
             }
-            catch
-            {
-                try
-                {
-                    var token = JToken.Parse(body);
-                    return new object[] { token };
-                }
-                catch { return Array.Empty<object>(); }
-            }
+            catch { return Array.Empty<object>(); }
         }
 
         private static (string path, object value) ParseSetBody(Stream input)
@@ -843,9 +837,9 @@ namespace Puppet.Core.Web
             if (string.IsNullOrEmpty(body)) return (null, null);
             try
             {
-                var obj = JObject.Parse(body);
-                var path = obj["path"]?.ToString();
-                var value = obj["value"];
+                var obj = JsonNode.Parse(body) as JsonObject;
+                var path = Serialization.Json.JsonNodeText(obj?["path"]);
+                var value = obj?["value"];
                 return (path, value);
             }
             catch

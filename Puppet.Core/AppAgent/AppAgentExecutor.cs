@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using Puppet.Core.Usage;
 using Puppet.Core.Extentions;
 
@@ -28,7 +28,7 @@ namespace Puppet.Core.AppAgent
 
         /// <summary>执行一个 action：返回 (statusCode, jsonBody)。
         /// dialogPresets：Agent 随调用预置的模态框答案（DialogBroker 层2兜底；null=无预答，未预置对话框按安全默认自动应答）。</summary>
-        public (int Status, string Body) Execute(AppAgentInstance inst, string actionName, JObject argsObj, string callId, List<DialogPreset> dialogPresets = null)
+        public (int Status, string Body) Execute(AppAgentInstance inst, string actionName, JsonObject argsObj, string callId, List<DialogPreset> dialogPresets = null)
         {
             // ---- 1. 定位 action（反射缓存命中即查；签名单一，与 manifest 一致） ----
             var (actions, _) = ActionizePolicy.Scan(inst.Instance.GetType(), inst.Instance);
@@ -114,15 +114,15 @@ namespace Puppet.Core.AppAgent
                 body["dialogsAnswered"] = answered.Select(r => new { r.Title, r.Answer, r.FromPreset }).ToArray();
 
             if (!ok) body["hint"] = "check message and application state; fix inputs and retry";
-            return (200, JsonConvert.SerializeObject(body, Formatting.None));
+            return (200, Serialization.Json.Serialize(body));
         }
 
         /// <summary>UI 基础 action 的参数绑定：按 manifest 参数表（名/类型/必填）严格绑定。</summary>
-        private (Dictionary<string, object> Args, string Error) BindBaseParameters(ActionizePolicy.ActionMember action, JObject argsObj)
+        private (Dictionary<string, object> Args, string Error) BindBaseParameters(ActionizePolicy.ActionMember action, JsonObject argsObj)
         {
             var result = new Dictionary<string, object>();
-            var supplied = argsObj?.Properties().ToDictionary(p => p.Name, p => p.Value)
-                        ?? new Dictionary<string, JToken>();
+            var supplied = argsObj?.ToDictionary(p => p.Key, p => p.Value)
+                        ?? new Dictionary<string, JsonNode>();
 
             foreach (var p in action.Params)
             {
@@ -144,14 +144,14 @@ namespace Puppet.Core.AppAgent
             return (result, null);
         }
 
-        private static object ConvertBase(string friendlyType, JToken token)
+        private static object ConvertBase(string friendlyType, JsonNode token)
         {
-            if (token == null || token.Type == JTokenType.Null) return null;
+            if (token == null) return null;
             return friendlyType switch
             {
-                "integer" => token.ToObject<int>(),
-                "boolean" => token.ToObject<bool>(),
-                "number" => token.ToObject<double>(),
+                "integer" => token.Deserialize<int>(Serialization.Json.Compact),
+                "boolean" => token.Deserialize<bool>(Serialization.Json.Compact),
+                "number" => token.Deserialize<double>(Serialization.Json.Compact),
                 _ => token.ToString()
             };
         }
@@ -239,7 +239,7 @@ namespace Puppet.Core.AppAgent
 
                 if (!ok) body["hint"] = "check message and application state; fix inputs and retry";
 
-                return (200, JsonConvert.SerializeObject(body, Formatting.None));
+                return (200, Serialization.Json.Serialize(body));
             }
             catch (Exception ex)
             {
@@ -249,11 +249,11 @@ namespace Puppet.Core.AppAgent
         }
 
         // ---- 按名严格绑定：未知参数 400；缺必填 400；可选参数省略取默认 ----
-        private (object[] Parameters, string Error) BindParameters(ActionizePolicy.ActionMember action, JObject argsObj)
+        private (object[] Parameters, string Error) BindParameters(ActionizePolicy.ActionMember action, JsonObject argsObj)
         {
             var pis = action.Method.GetParameters();
             var result = new object[pis.Length];
-            var supplied = argsObj?.Properties().ToDictionary(p => p.Name, p => (object)p.Value)
+            var supplied = argsObj?.ToDictionary(p => p.Key, p => (object)p.Value)
                         ?? new Dictionary<string, object>();
 
             foreach (var pi in pis)
@@ -263,7 +263,9 @@ namespace Puppet.Core.AppAgent
                     supplied.Remove(pi.Name);
                     try
                     {
-                        result[pi.Position] = token is JToken jt ? jt.ToObject(pi.ParameterType) : Convert.ChangeType(token, pi.ParameterType);
+                        result[pi.Position] = token is JsonNode jt
+                            ? jt.Deserialize(pi.ParameterType, Serialization.Json.Compact)
+                            : Convert.ChangeType(token, pi.ParameterType);
                     }
                     catch (Exception ex) { return (null, $"cannot convert parameter '{pi.Name}' to {pi.ParameterType.Name}: {ex.Message}"); }
                 }
@@ -282,7 +284,7 @@ namespace Puppet.Core.AppAgent
         {
             var o = new Dictionary<string, object> { ["ok"] = false, ["code"] = code, ["err"] = err, ["hint"] = hint };
             if (retryAfterMs.HasValue) o["retryAfterMs"] = retryAfterMs.Value;
-            return (status, JsonConvert.SerializeObject(o));
+            return (status, Serialization.Json.Serialize(o));
         }
 
         // ---- 实例执行锁：每实例一把，进程级共享（多 server 同实例也互斥） ----

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using Newtonsoft.Json;
 using Wima.Core;
 
 namespace Puppet.Core.AppAgent
@@ -63,7 +62,7 @@ namespace Puppet.Core.AppAgent
                 uiTexts = uiTexts.Count > 0 ? uiTexts : null
             };
 
-            return JsonConvert.SerializeObject(doc, Formatting.Indented);
+            return Serialization.Json.SerializeIndented(doc);
         }
 
         /// <summary>三层文案解析：显式 > L1 > L3（L2 静态表由宿主侧生成 .g.cs 时直接以 [PuppetAction(Desc=…)] 落地）</summary>

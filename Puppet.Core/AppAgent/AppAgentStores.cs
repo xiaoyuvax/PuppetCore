@@ -3,7 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using Newtonsoft.Json;
+using System.Text.Json.Serialization;
 
 namespace Puppet.Core.AppAgent
 {
@@ -84,6 +84,12 @@ namespace Puppet.Core.AppAgent
     {
         private static readonly string DirName = "Puppet.AppAgents";
 
+        /// <summary>陈旧判定只看档案里的 pid 字段。</summary>
+        private sealed class StaleEntry
+        {
+            [JsonPropertyName("pid")] public int Pid { get; set; }
+        }
+
         public static string Write(string appName, int port, string key)
         {
             try
@@ -101,7 +107,7 @@ namespace Puppet.Core.AppAgent
                     pid = Environment.ProcessId,
                     registeredAt = DateTime.UtcNow.ToString("o")
                 };
-                File.WriteAllText(file, JsonConvert.SerializeObject(doc, Formatting.Indented));
+                File.WriteAllText(file, Serialization.Json.SerializeIndented(doc));
                 return file;
             }
             catch { return null; } // 档案失败不阻断服务启动（Agent 可走 L1 扫描兜底）
@@ -128,11 +134,12 @@ namespace Puppet.Core.AppAgent
                 {
                     try
                     {
-                        var doc = JsonConvert.DeserializeAnonymousType(File.ReadAllText(f),
-                            new { pid = 0 });
-                        if (doc?.pid > 0)
+                        int pid = 0;
+                        using (var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(f)))
+                            if (doc.RootElement.TryGetProperty("pid", out var pv) && pv.TryGetInt32(out int v)) pid = v;
+                        if (pid > 0)
                         {
-                            try { using var p = System.Diagnostics.Process.GetProcessById(doc.pid);
+                            try { using var p = System.Diagnostics.Process.GetProcessById(pid);
                                   if (!p.HasExited) continue; }
                             catch (ArgumentException) { } // 进程不存在 → 陈旧
                         }

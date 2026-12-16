@@ -13,7 +13,7 @@ namespace Puppet.Core
 
         public static PuppetCoreCapabilityInfo Current => _info.Value;
 
-        public static string ToJson() => Newtonsoft.Json.JsonConvert.SerializeObject(Current, Newtonsoft.Json.Formatting.Indented);
+        public static string ToJson() => Serialization.Json.SerializeIndented(Current);
 
         private static PuppetCoreCapabilityInfo Detect()
         {

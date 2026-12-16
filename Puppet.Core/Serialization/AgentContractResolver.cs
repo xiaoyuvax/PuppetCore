@@ -1,83 +1,73 @@
 using System.Reflection;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Puppet.Core.Serialization
 {
     /// <summary>
-    /// 控制 Agent 状态序列化的字段暴露：
+    /// 控制 Agent 状态序列化的字段暴露（System.Text.Json 版，等价于原 Newtonsoft ContractResolver）：
     /// - 跳过 [PuppetIgnore] 标记的成员
     /// - 支持 include 白名单（仅序列化指定字段）
     /// - 支持 exclude 黑名单（排除指定字段）
-    /// - 跳过 WinForms 基类声明的属性（见构造函数说明）
+    /// - 全量模式只序列化简单类型，并跳过 WinForms/ComponentModel 基类声明的属性
     /// </summary>
-    public class AgentContractResolver : DefaultContractResolver
+    public static class AgentJsonFilter
     {
-        private readonly HashSet<string> _include;
-        private readonly HashSet<string> _exclude;
-        private readonly Type _rootType;
-
         /// <param name="include">白名单字段名（仅序列化这些字段），null=不限</param>
         /// <param name="exclude">黑名单字段名（排除这些字段），null=不限</param>
         /// <param name="rootType">序列化根类型。声明于 WinForms/ComponentModel 基类（Control/Form 等）的属性
-        /// 会被跳过全量序列化，原因：
-        /// 1. 部分基类属性 getter 有副作用或依赖 COM/UIA（如 AccessibilityObject 在无障碍服务环境下
-        ///    抛 NotSupportedException"参考的对象类型不支持尝试的操作"）；
-        /// 2. 部分属性持有原生句柄/触发深层对象图遍历，实测曾导致宿主进程直接崩溃（无法被 catch）。
-        /// 业务类型自身声明的属性（含 frmRealtimeEditorBase 等项目基类）不受影响；
-        /// 基类控件属性仍可经 GetState 的 path 参数（走 GetProperty）、/agent/get、/agent/control 查询。</param>
-        public AgentContractResolver(string[] include, string[] exclude, Type rootType = null)
+        /// 会被跳过全量序列化：部分基类属性 getter 有副作用或依赖 COM/UIA，实测曾抛
+        /// NotSupportedException 甚至直接崩溃进程。业务类型自身声明的属性不受影响。</param>
+        public static IJsonTypeInfoResolver Resolver(string[] include, string[] exclude, Type rootType)
         {
-            _include = include?.Length > 0 ? new HashSet<string>(include, StringComparer.OrdinalIgnoreCase) : null;
-            _exclude = exclude?.Length > 0 ? new HashSet<string>(exclude, StringComparer.OrdinalIgnoreCase) : null;
-            _rootType = rootType;
+            var includeSet = include?.Length > 0 ? new HashSet<string>(include, StringComparer.OrdinalIgnoreCase) : null;
+            var excludeSet = exclude?.Length > 0 ? new HashSet<string>(exclude, StringComparer.OrdinalIgnoreCase) : null;
+            return new DefaultJsonTypeInfoResolver
+            {
+                Modifiers = { info => Apply(info, includeSet, excludeSet, rootType) }
+            };
         }
 
-        protected override JsonProperty CreateProperty(MemberInfo member, MemberSerialization memberSerialization)
+        private static void Apply(JsonTypeInfo info, HashSet<string> include, HashSet<string> exclude, Type rootType)
         {
-            var property = base.CreateProperty(member, memberSerialization);
+            if (info.Kind != JsonTypeInfoKind.Object) return;
 
-            // 跳过 [PuppetIgnore] 标记
-            if (member.GetCustomAttribute<PuppetIgnoreAttribute>() != null)
+            foreach (JsonPropertyInfo property in info.Properties)
             {
-                property.ShouldSerialize = _ => false;
-                return property;
+                MemberInfo member = property.AttributeProvider as MemberInfo;
+                string name = property.Name;
+
+                // 跳过 [PuppetIgnore] 标记
+                if (member?.GetCustomAttribute<PuppetIgnoreAttribute>() != null)
+                {
+                    property.ShouldSerialize = (_, _) => false;
+                    continue;
+                }
+
+                // 跳过 WinForms/ComponentModel 基类声明的属性（仅全量序列化根类型自身及项目基类的成员）
+                if (rootType != null && member?.DeclaringType != null && member.DeclaringType != rootType
+                    && (member.DeclaringType.Namespace == "System.Windows.Forms"
+                        || member.DeclaringType.Namespace == "System.ComponentModel"))
+                {
+                    property.ShouldSerialize = (_, _) => false;
+                    continue;
+                }
+
+                // 全量模式仅序列化简单类型属性：复杂导航属性会带出数亿级对象图
+                if (include == null && !IsSimpleSerializableType(property.PropertyType))
+                {
+                    property.ShouldSerialize = (_, _) => false;
+                    continue;
+                }
+
+                if (include != null && !include.Contains(name))
+                {
+                    property.ShouldSerialize = (_, _) => false;
+                    continue;
+                }
+
+                if (exclude != null && exclude.Contains(name))
+                    property.ShouldSerialize = (_, _) => false;
             }
-
-            // 跳过 WinForms/ComponentModel 基类声明的属性（仅全量序列化根类型自身及项目基类的成员）
-            if (_rootType != null
-                && member.DeclaringType != _rootType
-                && member.DeclaringType != null
-                && (member.DeclaringType.Namespace == "System.Windows.Forms"
-                    || member.DeclaringType.Namespace == "System.ComponentModel"))
-            {
-                property.ShouldSerialize = _ => false;
-                return property;
-            }
-
-            var name = member.Name;
-
-            // 全量模式仅序列化简单类型属性：复杂导航属性（如 FileMan→整个 L3D 工程、
-            // Func 委托、其他 Form）会带出数亿级对象图。显式 include 豁免此过滤；
-            // 复杂属性可经 GetState path / /agent/get / include 查询。
-            if (_include == null && property.PropertyType != null && !IsSimpleSerializableType(property.PropertyType))
-            {
-                property.ShouldSerialize = _ => false;
-                return property;
-            }
-
-            if (_include != null && !_include.Contains(name))
-            {
-                property.ShouldSerialize = _ => false;
-                return property;
-            }
-
-            if (_exclude != null && _exclude.Contains(name))
-            {
-                property.ShouldSerialize = _ => false;
-            }
-
-            return property;
         }
 
         /// <summary>

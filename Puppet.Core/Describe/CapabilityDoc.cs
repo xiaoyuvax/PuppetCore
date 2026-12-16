@@ -41,7 +41,8 @@ namespace Puppet.Core.Describe
         /// <summary>是否可写</summary>
         public bool CanWrite { get; set; }
         /// <summary>当前值（仅 describe?values=1 且为简单类型时填充；读失败/复杂对象为 null）</summary>
-        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        [System.Text.Json.Serialization.JsonIgnore(
+            Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public object Value { get; set; }
     }
 

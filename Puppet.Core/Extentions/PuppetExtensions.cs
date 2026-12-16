@@ -1,6 +1,6 @@
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Puppet.Core.Serialization;
 using Puppet.Core.Usage;
 using Wima.Core;
@@ -15,19 +15,11 @@ namespace Puppet.Core.Extentions
     {
         /// <summary>
         /// Agent 协议响应专用序列化设置：强制包含 null 字段。
-        /// 宿主项目全局序列化设置常为 NullValueHandling.Ignore（如 Wima.Core.Utils），
-        /// 会让 GetProperty/SetProperty 的 value:null/type:null 被剥离，Agent 端无法区分
-        /// "字段不存在"与"值为 null"。协议响应统一用本设置序列化，与宿主设置解耦。
+        /// 宿主项目全局序列化设置常为忽略 null，会让 GetProperty/SetProperty 的
+        /// value:null/type:null 被剥离，Agent 端无法区分「字段不存在」与「值为 null」。
+        /// 协议响应统一用 <see cref="Serialization.Json.Response"/>，与宿主设置解耦。
         /// </summary>
-        private static readonly JSN.JsonSerializerSettings AgentResponseSettings = new()
-        {
-            NullValueHandling = JSN.NullValueHandling.Include,
-            ReferenceLoopHandling = JSN.ReferenceLoopHandling.Ignore,
-        };
-
-        /// <summary>Agent 协议响应序列化（强制包含 null 字段，见 AgentResponseSettings）</summary>
-        private static string ToAgentJson(object obj)
-            => JSN.JsonConvert.SerializeObject(obj, AgentResponseSettings);
+        private static string ToAgentJson(object obj) => Json.Serialize(obj, Json.Response);
 
         /// <summary>
         /// 获取运行时状态值（路径查询为主，可 include/exclude）。
@@ -55,23 +47,17 @@ namespace Puppet.Core.Extentions
             }
 
             // 完整序列化路径：需在 UI 线程执行，避免跨线程访问 WinForm 控件导致崩溃
-            var settings = new JsonSerializerSettings
+            // rootType：跳过 WinForms/ComponentModel 基类声明的属性——基类属性 getter 有副作用
+            // （UIA COM、原生句柄、design-time 对象），实测曾抛 NotSupportedException 甚至直接崩溃进程
+            var options = new JsonSerializerOptions(Json.Response)
             {
-                ReferenceLoopHandling = ReferenceLoopHandling.Ignore,
-                //rootType：跳过 WinForms/ComponentModel 基类声明的属性——
-                //基类属性 getter 有副作用（UIA COM、原生句柄、design-time 对象），
-                //实测曾抛 NotSupportedException"参考的对象类型不支持尝试的操作"甚至直接崩溃进程
-                ContractResolver = new AgentContractResolver(include, exclude, target.GetType()),
-                MaxDepth = 10,
-                Formatting = Formatting.None,
-                //单属性 getter 异常只跳过该属性，不中断整体序列化（如 Font 在控件释放后 getter 抛 ObjectDisposedException）
-                Error = (s, e) => { e.ErrorContext.Handled = true; }
+                TypeInfoResolver = AgentJsonFilter.Resolver(include, exclude, target.GetType())
             };
 
             string json;
             try
             {
-                json = (string)RunOnUi(target, () => JsonConvert.SerializeObject(target, settings));
+                json = (string)RunOnUi(target, () => Json.Serialize(target, options));
             }
             catch (Exception ex) { return ToAgentJson(new { ok = false, err = ex.Message }); }
 
@@ -79,8 +65,7 @@ namespace Puppet.Core.Extentions
             {
                 try
                 {
-                    var token = JToken.Parse(json).SelectToken(jsonPath);
-                    json = token?.ToString(Formatting.None) ?? "null";
+                    json = Json.ToJsonString(JsonPath.Select(Json.Parse(json), jsonPath));
                 }
                 catch (Exception ex)
                 {
@@ -414,14 +399,7 @@ namespace Puppet.Core.Extentions
             {
                 if (i < args?.Length && args[i] != null)
                 {
-                    var paramType = params_[i].ParameterType;
-                    var arg = args[i];
-                    if (arg is JToken jt)
-                        result[i] = jt.ToObject(paramType);
-                    else if (!paramType.IsAssignableFrom(arg.GetType()))
-                        result[i] = Convert.ChangeType(arg, paramType);
-                    else
-                        result[i] = arg;
+                    result[i] = ToType(args[i], params_[i].ParameterType);
                 }
                 else if (params_[i].IsOptional)
                     result[i] = params_[i].DefaultValue;
@@ -430,6 +408,15 @@ namespace Puppet.Core.Extentions
                         ? Activator.CreateInstance(params_[i].ParameterType) : null;
             }
             return result;
+        }
+
+        /// <summary>把 JSON 节点/元素按目标类型还原（Web 端点传来的参数是 JsonNode/JsonElement）。</summary>
+        private static object ToType(object value, Type type)
+        {
+            if (value == null || type == null) return value;
+            if (value is JsonNode node) return node.Deserialize(type, Json.Compact);
+            if (value is JsonElement element) return element.Deserialize(type, Json.Compact);
+            return type.IsInstanceOfType(value) ? value : Convert.ChangeType(value, type);
         }
 
         /// <summary>
@@ -488,12 +475,7 @@ namespace Puppet.Core.Extentions
                     // 类型转换
                     object val = value;
                     if (idxType != null)
-                    {
-                        if (value is JToken jt2)
-                            val = jt2.ToObject(idxType);
-                        else if (value != null && !idxType.IsAssignableFrom(value.GetType()))
-                            val = Convert.ChangeType(value, idxType);
-                    }
+                        val = ToType(value, idxType);
 
                     // 写回索引位置
                     if (current is System.Collections.IList setList && int.TryParse(indexStr, out int setIdx))
@@ -521,12 +503,8 @@ namespace Puppet.Core.Extentions
                         return ToAgentJson(new { ok = false, err = $"property '{lastPart}' is read-only" });
 
                     // 类型转换
-                    object val = value;
                     var propType = lastMember.MemberType;
-                    if (value is JToken jt)
-                        val = jt.ToObject(propType);
-                    else if (value != null && !propType.IsAssignableFrom(value.GetType()))
-                        val = Convert.ChangeType(value, propType);
+                    object val = ToType(value, propType);
 
                     // WinForm 控件线程安全：UI 属性必须在 UI 线程设置
                     RunOnUi(current, () => { lastMember.SetValue(current, val); return null; });

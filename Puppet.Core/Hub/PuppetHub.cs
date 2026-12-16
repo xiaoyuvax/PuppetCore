@@ -4,8 +4,8 @@ using System.Collections.Specialized;
 using System.IO;
 using System.Text;
 using System.Threading.Tasks;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Puppet.Core.Web;
 using Wima.Web;
 
@@ -128,12 +128,13 @@ namespace Puppet.Core.Hub
         private static void FillQuery(NameValueCollection queries, object query)
         {
             if (query == null) return;
-            foreach (var p in JObject.FromObject(query).Properties())
+            if (JsonSerializer.SerializeToNode(query, Serialization.Json.Compact) is not JsonObject obj) return;
+            foreach (var p in obj)
             {
-                if (p.Value.Type is JTokenType.Null or JTokenType.Undefined) continue;
-                queries[p.Name] = p.Value.Type == JTokenType.String
-                    ? p.Value.Value<string>()
-                    : p.Value.ToString(Formatting.None);
+                if (p.Value == null) continue;
+                queries[p.Key] = p.Value is JsonValue v && v.TryGetValue(out string s)
+                    ? s
+                    : p.Value.ToJsonString(Serialization.Json.Compact);
             }
         }
 

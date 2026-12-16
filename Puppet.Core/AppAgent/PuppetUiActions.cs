@@ -1,7 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Newtonsoft.Json.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Puppet.Core.Describe;
 
 namespace Puppet.Core.AppAgent
@@ -507,7 +508,7 @@ namespace Puppet.Core.AppAgent
             int At(int i)
             {
                 if (i >= (args?.Length ?? 0) || args[i] == null) return 0;
-                if (args[i] is JToken jt) return jt.Type == JTokenType.Null ? 0 : jt.ToObject<int>();
+                if (args[i] is JsonNode jt) return jt.Deserialize<int>(Serialization.Json.Compact);
                 return Convert.ToInt32(args[i]);
             }
 
@@ -517,7 +518,21 @@ namespace Puppet.Core.AppAgent
         }
 
         private static object UnwrapJson(object v)
-            => v is JToken jt ? (jt.Type == JTokenType.Null ? null : jt.ToObject<object>()) : v;
+        {
+            if (v is not JsonNode node) return v;
+            // 合成动作的参数按原语类型回填：反序列化成 object 会得到 JsonElement，
+            // Bool("on") 这类 `is bool` 判断会静默落到默认值（实测置顶测试因此失败）。
+            if (node is JsonValue value)
+            {
+                if (value.TryGetValue(out bool b)) return b;
+                if (value.TryGetValue(out int i)) return i;
+                if (value.TryGetValue(out long l)) return l;
+                if (value.TryGetValue(out double d)) return d;
+                if (value.TryGetValue(out decimal m)) return m;
+                if (value.TryGetValue(out string s)) return s;
+            }
+            return node.Deserialize<object>(Serialization.Json.Compact);
+        }
 
         private static string Geometry(IPuppetUiElement e)
             => e == null ? null : $"{e.X},{e.Y},{e.Width},{e.Height}";

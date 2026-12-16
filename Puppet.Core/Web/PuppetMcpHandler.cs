@@ -1,6 +1,7 @@
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using Newtonsoft.Json.Linq;
 using Puppet.Core.Describe;
 using Puppet.Core.Extentions;
 using Puppet.Core.Usage;
@@ -37,16 +38,17 @@ namespace Puppet.Core.Web
 
             if (!PuppetKeyVault.AuthorizeGlobal(ExtractKey(req))) { req.Response.SetStatus404(); return true; }
 
-            JObject rpc;
-            try { rpc = JObject.Parse(ReadBody(req.InputStream)); }
-            catch
+            JsonObject rpc;
+            try { rpc = JsonNode.Parse(ReadBody(req.InputStream)) as JsonObject; }
+            catch { rpc = null; }
+            if (rpc == null)
             {
                 WriteParseError(req);
                 return true;
             }
 
             var id = rpc["id"];
-            var method = rpc["method"]?.ToString();
+            var method = Serialization.Json.JsonNodeText(rpc["method"]);
 
             // 通知（无 id）：202 空体
             if (id == null) { req.Response.StatusCode = 202; return true; }
@@ -76,9 +78,9 @@ namespace Puppet.Core.Web
             }
         }
 
-        private static void HandleToolCall(WebRequest req, JToken id, JToken parameters)
+        private static void HandleToolCall(WebRequest req, JsonNode id, JsonNode parameters)
         {
-            var name = parameters?["name"]?.ToString();
+            var name = Serialization.Json.JsonNodeText(parameters?["name"]);
             var args = parameters?["arguments"];
             if (string.IsNullOrEmpty(name)) { WriteError(req, id, -32602, "missing tool name"); return; }
 
@@ -91,16 +93,16 @@ namespace Puppet.Core.Web
                         return;
                     case "puppet_describe":
                         {
-                            var target = PuppetRegistry.Resolve(args?["instance"]?.ToString());
+                            var target = PuppetRegistry.Resolve(Serialization.Json.JsonNodeText(args?["instance"]));
                             if (target == null) { WriteToolText(req, id, err: "instance not found"); return; }
                             WriteToolText(req, id, target.Describe(DescribeFormat.Json));
                             return;
                         }
                     case "puppet_get":
                         {
-                            var target = PuppetRegistry.Resolve(args?["instance"]?.ToString());
+                            var target = PuppetRegistry.Resolve(Serialization.Json.JsonNodeText(args?["instance"]));
                             if (target == null) { WriteToolText(req, id, err: "instance not found"); return; }
-                            WriteToolText(req, id, target.GetProperty(args?["path"]?.ToString()));
+                            WriteToolText(req, id, target.GetProperty(Serialization.Json.JsonNodeText(args?["path"])));
                             return;
                         }
                     case "puppet_usage":
@@ -108,13 +110,13 @@ namespace Puppet.Core.Web
                         return;
                     case "puppet_logs":
                         {
-                            var loggerName = args?["name"]?.ToString();
+                            var loggerName = Serialization.Json.JsonNodeText(args?["name"]);
                             if (string.IsNullOrEmpty(loggerName))
                             { WriteToolText(req, id, ToText(WimaLogger.LogBook.Keys.OrderBy(k => k).ToArray())); return; }
                             if (!WimaLogger.LogBook.TryGetValue(loggerName, out var logger))
                             { WriteToolText(req, id, err: "logger not found"); return; }
                             var buf = logger.LogBuf ?? "";
-                            var maxLen = int.TryParse(args?["maxLen"]?.ToString(), out var m) && m > 0 ? m : 131072;
+                            var maxLen = int.TryParse(Serialization.Json.JsonNodeText(args?["maxLen"]), out var m) && m > 0 ? m : 131072;
                             if (buf.Length > maxLen) buf = buf[^maxLen..];
                             WriteToolText(req, id, buf);
                             return;
@@ -128,17 +130,17 @@ namespace Puppet.Core.Web
                 var target2 = PuppetRegistry.Resolve(pair.Instance);
                 if (target2 == null) { WriteToolText(req, id, err: "instance not found (may have unregistered)"); return; }
 
-                var invokeArgs = args?["args"] as JArray;
+                var invokeArgs = args?["args"] as JsonArray;
                 object[] argObjects = invokeArgs == null
                     ? Array.Empty<object>()
-                    : invokeArgs.Cast<object>().ToArray();
+                    : invokeArgs.Select(n => (object)n).ToArray();
 
                 string result;
                 using (AppAgent.DialogBroker.Push(null))
                     result = target2.Invoke(pair.Method, argObjects);
 
                 var ok = false;
-                try { ok = JObject.Parse(result)["ok"]?.Value<bool>() == true; } catch { }
+                try { ok = JsonNode.Parse(result)?["ok"]?.GetValue<bool>() == true; } catch { }
                 WriteToolText(req, id, result, isError: !ok);
             }
             catch (Exception ex)
@@ -169,7 +171,7 @@ namespace Puppet.Core.Web
             {
                 var instanceName = instance.AgentInstanceName ?? instance.GetType().Name;
                 CapabilityDoc doc;
-                try { doc = JSN.JsonConvert.DeserializeObject<CapabilityDoc>(instance.Describe(DescribeFormat.Json)); }
+                try { doc = Serialization.Json.Deserialize<CapabilityDoc>(instance.Describe(DescribeFormat.Json)); }
                 catch { continue; }
                 if (doc?.Methods == null) continue;
                 foreach (var m in doc.Methods)
@@ -216,59 +218,60 @@ namespace Puppet.Core.Web
 
         private static object Prop(string type, string description) => new { type, description };
 
-        private static string ToText(object o) => JSN.JsonConvert.SerializeObject(o);
+        private static string ToText(object o) => Serialization.Json.Serialize(o);
 
-        private static void WriteResult(WebRequest req, JToken id, object result)
+        private static void WriteResult(WebRequest req, JsonNode id, object result)
         {
-            var payload = new JObject
+            var payload = new JsonObject
             {
                 ["jsonrpc"] = "2.0",
-                ["id"] = id ?? JValue.CreateNull(),
-                ["result"] = JToken.FromObject(result, JSN.JsonSerializer.CreateDefault())
+                ["id"] = id?.DeepClone(),
+                ["result"] = JsonSerializer.SerializeToNode(result, Serialization.Json.Response)
             };
             WriteJson(req, payload);
         }
 
-        private static void WriteError(WebRequest req, JToken id, int code, string message)
+        private static void WriteError(WebRequest req, JsonNode id, int code, string message)
         {
-            var payload = new JObject
+            var payload = new JsonObject
             {
                 ["jsonrpc"] = "2.0",
-                ["id"] = id ?? JValue.CreateNull(),
-                ["error"] = new JObject { ["code"] = code, ["message"] = message }
+                ["id"] = id?.DeepClone(),
+                ["error"] = new JsonObject { ["code"] = code, ["message"] = message }
             };
             WriteJson(req, payload);
         }
 
         private static void WriteParseError(WebRequest req)
         {
-            var payload = new JObject
+            var payload = new JsonObject
             {
                 ["jsonrpc"] = "2.0",
-                ["id"] = JValue.CreateNull(),
-                ["error"] = new JObject { ["code"] = -32700, ["message"] = "Parse error" }
+                ["id"] = null,
+                ["error"] = new JsonObject { ["code"] = -32700, ["message"] = "Parse error" }
             };
             WriteJson(req, payload);
         }
 
-        private static void WriteToolText(WebRequest req, JToken id, string text = null, string err = null, bool isError = false)
+        private static void WriteToolText(WebRequest req, JsonNode id, string text = null, string err = null, bool isError = false)
         {
-            var content = text != null
-                ? new JArray(new JObject { ["type"] = "text", ["text"] = text })
-                : new JArray(new JObject { ["type"] = "text", ["text"] = err ?? "unknown error" });
+            var content = new JsonArray
+            {
+                new JsonObject { ["type"] = "text", ["text"] = text ?? err ?? "unknown error" }
+            };
             if (err != null) isError = true;
-            var payload = new JObject
+            var payload = new JsonObject
             {
                 ["jsonrpc"] = "2.0",
-                ["id"] = id ?? JValue.CreateNull(),
-                ["result"] = new JObject { ["content"] = content, ["isError"] = isError }
+                ["id"] = id?.DeepClone(),
+                ["result"] = new JsonObject { ["content"] = content, ["isError"] = isError }
             };
             WriteJson(req, payload);
         }
 
-        private static void WriteJson(WebRequest req, JObject payload)
+        private static void WriteJson(WebRequest req, JsonObject payload)
         {
-            req.Response.Buffer = Encoding.UTF8.GetBytes(payload.ToString(Newtonsoft.Json.Formatting.None));
+            req.Response.Buffer = Encoding.UTF8.GetBytes(payload.ToJsonString(Serialization.Json.Compact));
             req.Response.SetJsonContent();
         }
 

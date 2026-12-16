@@ -83,8 +83,9 @@ namespace Puppet.Core.Tests
             Assert.True(move2.Value<bool>("ok"), move2.ToString());
             Assert.Equal((50, 60), (_element.X, _element.Y));
 
-            // JToken（A 面真实 HTTP 解包路径）
-            var top = JObject.Parse(_puppet.Invoke(PuppetUiActions.SetTopMostAction, new object[] { new JValue(true) }));
+            // JsonNode（A 面真实 HTTP 解包路径；Newtonsoft 已迁到 System.Text.Json）
+            var top = JObject.Parse(_puppet.Invoke(PuppetUiActions.SetTopMostAction,
+                new object[] { System.Text.Json.Nodes.JsonValue.Create(true) }));
             Assert.True(top.Value<bool>("ok"), top.ToString());
             Assert.True(_window.TopMost);
 

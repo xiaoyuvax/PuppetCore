@@ -15,7 +15,7 @@ namespace Puppet.Core.Extentions
         public static string DescribeConsoleState(this IPuppet host)
         {
             var proc = Process.GetCurrentProcess();
-            return Utils.ToJson(new
+            return Serialization.Json.Serialize(new
             {
                 ok = true,
                 pid = Environment.ProcessId,

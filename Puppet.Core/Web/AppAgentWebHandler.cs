@@ -2,8 +2,8 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Puppet.Core.AppAgent;
 using Wima.Web;
 
@@ -60,14 +60,14 @@ namespace Puppet.Core.Web
                 // ---- 无凭证：发现 L1 探针 + L2 手册（静态最小披露） ----
                 if (path == "/appagent/probe" && req.Method == "GET")
                 {
-                    req.Response.Buffer = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(new
+                    req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(new
                     {
                         puppet = true,
                         protocol = "appagent/1.0",
                         auth = "profile-file",
                         authHint = "%LOCALAPPDATA%\\Puppet.AppAgents\\<app>.<pid>.json",
                         help = "/appagent/help"
-                    }, Formatting.None));
+                    }));
                     req.Response.SetJsonContent();
                     return true;
                 }
@@ -178,13 +178,13 @@ namespace Puppet.Core.Web
                 return true;
             }
 
-            req.Response.Buffer = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(new
+            req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(new
             {
                 ok = true,
                 key = state.Name,
                 value,
                 type = state.Property != null ? state.Property.PropertyType.Name : state.TypeName
-            }, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Include }));
+            }, Serialization.Json.Response));
             req.Response.SetJsonContent();
             return true;
         }
@@ -210,7 +210,7 @@ namespace Puppet.Core.Web
             return inst;
         }
 
-        private static (JObject args, string callId, System.Collections.Generic.List<DialogPreset> dialogs) ParseActionBody(Stream input)
+        private static (JsonObject args, string callId, System.Collections.Generic.List<DialogPreset> dialogs) ParseActionBody(Stream input)
         {
             if (input == null || !input.CanRead) return (null, null, null);
             using var reader = new StreamReader(input, Encoding.UTF8, false);
@@ -218,16 +218,28 @@ namespace Puppet.Core.Web
             if (string.IsNullOrEmpty(raw)) return (null, null, null);
             try
             {
-                var obj = JObject.Parse(raw);
+                var obj = JsonNode.Parse(raw) as JsonObject;
                 // dialogs：模态框预答表（层2兜底），形如 [{"title":"未保存","answer":"No"}]
-                var dialogs = obj["dialogs"]?
-                    .Where(d => d is JObject)
-                    .Select(d => new DialogPreset { Title = d["title"]?.ToString(), Answer = d["answer"]?.ToString() })
-                    .ToList();
-                return (obj["args"] as JObject, obj["callId"]?.ToString(), dialogs);
+                var dialogs = obj?["dialogs"] is JsonArray arr
+                    ? arr.OfType<JsonObject>()
+                        .Select(d => new DialogPreset
+                        {
+                            Title = ValueText(d["title"]),
+                            Answer = ValueText(d["answer"])
+                        })
+                        .ToList()
+                    : null;
+                return (obj?["args"] as JsonObject, ValueText(obj?["callId"]), dialogs);
             }
             catch { return (null, null, null); }
         }
+
+        private static string ValueText(JsonNode node) => node switch
+        {
+            null => null,
+            JsonValue v when v.TryGetValue(out string s) => s,
+            _ => node.ToJsonString()
+        };
 
         private static void WriteNoInstance(WebRequest req, string name, string[] available) =>
             WriteError(req, 404, "instance-not-found",
@@ -248,7 +260,7 @@ namespace Puppet.Core.Web
             if (retryAfterMs.HasValue) o["retryAfterMs"] = retryAfterMs.Value;
             if (availableInstances != null) o["availableInstances"] = availableInstances;
             req.Response.StatusCode = status;
-            req.Response.Buffer = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(o));
+            req.Response.Buffer = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(o));
             req.Response.SetJsonContent();
         }
 
