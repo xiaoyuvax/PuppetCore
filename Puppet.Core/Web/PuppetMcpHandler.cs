@@ -5,9 +5,8 @@ using System.Text.RegularExpressions;
 using Puppet.Core.Describe;
 using Puppet.Core.Extentions;
 using Puppet.Core.Usage;
-using Wima.Core;
 using Wima.Log;
-using Wima.Web;
+using Puppet.Core.Web;
 
 namespace Puppet.Core.Web
 {

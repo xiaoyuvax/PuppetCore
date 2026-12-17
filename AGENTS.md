@@ -20,7 +20,7 @@ dotnet pack PuppetCore.slnx -c Release -o "D:\PUB\Nuget Packages"
 ```
 
 - 版本号单一源头：`Puppet.Common.targets` 中 `<Version>`
-- 目标框架：`net8.0;net9.0;net10.0`（见 targets 文件）
+- 目标框架：`net9.0;net10.0`（见 targets 文件）
 - NuGet API Key 走环境变量 `NUGET_API_KEY`（用户级）；push 见全局 AGENTS.md
 
 ## 验证过的特殊陷阱

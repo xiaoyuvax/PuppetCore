@@ -13,9 +13,8 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Wima.Core" Version="1.8.1.128" />
-		<PackageReference Include="Wima.Log" Version="1.8.3" />
-		<PackageReference Include="Wima.Web.Engine" Version="1.8.1.128" />
+		<PackageReference Include="Wima.Log" Version="1.8.4" />
+		<FrameworkReference Include="Microsoft.AspNetCore.App" />
 	</ItemGroup>
 
 	<ItemGroup>

@@ -2,7 +2,7 @@
 
 > 本指南的阅读对象是 **AI Agent**，不是人类开发者。所有原则、边界、规范都以"Agent 如何高效、安全地使用并迭代此框架来调试宿主工程"为准绳。开始使用前先通读全篇。
 
-> **说明**：下文所有接口、代码与工具链描述均**以 C# / .NET 环境为例**。移植到其他语言时，请将相应概念替换为你所用语言的等价物（如反射→内省、`WebServerBase`→本语言 HTTP 栈、WinForms 控件树→对应 GUI 工具包）；移植方也可直接更新本指南。
+> **说明**：下文所有接口、代码与工具链描述均**以 C# / .NET 环境为例**。移植到其他语言时，请将相应概念替换为你所用语言的等价物（如反射→内省、`PuppetHttpServer`→本语言 HTTP 栈、WinForms 控件树→对应 GUI 工具包）；移植方也可直接更新本指南。
 
 > **English abstract (non-normative)** — This is the canonical, Chinese-language guide for AI agents using and iterating Puppet.Core. It covers integration modes, runtime endpoints, the Actionize paradigm, multi-agent coordination, security, and field-tested pitfalls. Porting to another language is intentionally free-form: this document is a reference example, not a frozen spec; the interface and examples use C#/.NET, and porters should substitute their own language's equivalents and may update this guide. See [README.en.md](README.en.md) for an English overview.
 
@@ -10,7 +10,7 @@
 
 * 名称：Puppet.Core
 
-* 目标框架：net8.0 / net9.0 / net10.0
+* 目标框架：net9.0 / net10.0
 
 * 用途：为宿主应用的任意类型/对象提供 Agent 可操控的 WebApi 接口——自动生成能力描述，支持运行时状态查询与方法调用。在 .NET 实现中即任意 .NET 类型（含 WinForm 窗体），能力描述经反射生成。
 
@@ -52,7 +52,7 @@ Console 诊断扩展位于 `Puppet.Core/Extentions/ConsolePuppetExtensions.cs`�
 
 ## 集成模式
 
-### 模式 A：极简注入（宿主已有 WebServerBase 子类）—— 推荐
+### 模式 A：极简注入（宿主已有 PuppetHttpServer 子类）—— 推荐
 
 1. 实现 IPuppet（3 属性）
 2. 构造时 `this.Register()`，关闭时 `this.Unregister()`
@@ -324,7 +324,7 @@ var file = plan.Run();
 
 ## 外接 Web 服务器注意事项
 
-本框架默认使用**内建 WebServerBase**，端点入口参数类型（`WebRequest`/`WebResponse`）由内部引用的库提供。
+本框架默认使用**内建 Web 服务器**（`PuppetHttpServer`/`PuppetWebServer`，底层 Kestrel 引擎），端点入口参数类型（`WebRequest`/`WebResponse`）由本库自带的 `Puppet.Core.Web` 命名空间提供，不再依赖外部库。
 若宿主改用**外部 Web 服务器**（如 Kestrel/ASP.NET），外部框架的请求对象与本框架的 `WebRequest` 类型不同，**必须做对应的类型包装**才能交给框架内的处理过程（`PuppetWebHandler.TryHandle`）。否则端点无法正常读取 `Path`/`Queries`/`Headers`/`InputStream`。
 
 ## 多 Agent 协调机制

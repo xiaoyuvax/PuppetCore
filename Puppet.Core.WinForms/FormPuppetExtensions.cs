@@ -1,6 +1,6 @@
 using System.ComponentModel;
 using System.Reflection;
-using Wima.Core;
+using Puppet.Core.Serialization;
 
 namespace Puppet.Core.WinForms
 {
@@ -15,7 +15,7 @@ namespace Puppet.Core.WinForms
         /// <summary>枚举窗体所有可操作控件及其状态（Control 树 + ToolStripItem）</summary>
         public static string DescribeControls(this IPuppet form)
         {
-            if (form is not Control root) return Utils.ToJson(new { ok = false, err = "not a form" });
+            if (form is not Control root) return Json.Serialize(new { ok = false, err = "not a form" });
 
             var controls = WalkControlTree(root).Select(c => new
             {
@@ -40,7 +40,7 @@ namespace Puppet.Core.WinForms
             });
 
             // 两段匿名类型结构相同 → 同一类型，可合并进同一个 controls 数组
-            return Utils.ToJson(new { ok = true, controls = controls.Concat(items) });
+            return Json.Serialize(new { ok = true, controls = controls.Concat(items) });
         }
 
         /// <summary>执行控件操作（Click/SetText/SelectIndex/Toggle/Rows 等）。
@@ -51,12 +51,12 @@ namespace Puppet.Core.WinForms
         /// <param name="value">操作值</param>
         public static string InvokeControl(this IPuppet form, string controlName, string action, object value = null)
         {
-            if (form is not Control root) return Utils.ToJson(new { ok = false, err = "not a form" });
+            if (form is not Control root) return Json.Serialize(new { ok = false, err = "not a form" });
             var ctrl = FindControl(root, controlName);
             if (ctrl == null)
             {
                 var item = FindToolStripItem(root, root, controlName);
-                if (item == null) return Utils.ToJson(new { ok = false, err = "control not found" });
+                if (item == null) return Json.Serialize(new { ok = false, err = "control not found" });
                 if (root.InvokeRequired)
                     return (string)root.Invoke(new Func<string>(() => InvokeToolStripItemCore(item, action)));
                 return InvokeToolStripItemCore(item, action);
@@ -70,13 +70,13 @@ namespace Puppet.Core.WinForms
         /// <summary>获取指定控件或 ToolStripItem 的运行时状态</summary>
         public static string GetControlState(this IPuppet form, string controlName)
         {
-            if (form is not Control root) return Utils.ToJson(new { ok = false, err = "not a form" });
+            if (form is not Control root) return Json.Serialize(new { ok = false, err = "not a form" });
             var ctrl = FindControl(root, controlName);
             if (ctrl == null)
             {
                 var item = FindToolStripItem(root, root, controlName);
-                if (item == null) return Utils.ToJson(new { ok = false, err = "control not found" });
-                return Utils.ToJson(new
+                if (item == null) return Json.Serialize(new { ok = false, err = "control not found" });
+                return Json.Serialize(new
                 {
                     ok = true,
                     name = item.Name,
@@ -87,7 +87,7 @@ namespace Puppet.Core.WinForms
                     checkedState = CheckedStateOf(item)
                 });
             }
-            return Utils.ToJson(new
+            return Json.Serialize(new
             {
                 ok = true,
                 name = ctrl.Name,
@@ -215,18 +215,18 @@ namespace Puppet.Core.WinForms
                 switch (action)
                 {
                     case "click":
-                        if (!item.Enabled) return Utils.ToJson(new { ok = false, err = "item disabled" });
+                        if (!item.Enabled) return Json.Serialize(new { ok = false, err = "item disabled" });
                         item.PerformClick();
-                        return Utils.ToJson(new { ok = true, clicked = item.Name });
+                        return Json.Serialize(new { ok = true, clicked = item.Name });
                     case "gettext":
-                        return Utils.ToJson(new { ok = true, name = item.Name, text = item.Text, enabled = item.Enabled, checkedState = CheckedStateOf(item) });
+                        return Json.Serialize(new { ok = true, name = item.Name, text = item.Text, enabled = item.Enabled, checkedState = CheckedStateOf(item) });
                     default:
-                        return Utils.ToJson(new { ok = false, err = $"unsupported action '{action}' on {item.GetType().Name} {item.Name}" });
+                        return Json.Serialize(new { ok = false, err = $"unsupported action '{action}' on {item.GetType().Name} {item.Name}" });
                 }
             }
             catch (Exception ex)
             {
-                return Utils.ToJson(new { ok = false, err = ex.Message });
+                return Json.Serialize(new { ok = false, err = ex.Message });
             }
         }
 
@@ -238,31 +238,31 @@ namespace Puppet.Core.WinForms
                 {
                     case Button btn when action == "click":
                         btn.PerformClick();
-                        return Utils.ToJson(new { ok = true });
+                        return Json.Serialize(new { ok = true });
                     case TextBoxBase tb when action == "settext":
                         tb.Text = value?.ToString();
-                        return Utils.ToJson(new { ok = true });
+                        return Json.Serialize(new { ok = true });
                     case ComboBox cb when action == "select":
                         cb.SelectedIndex = Convert.ToInt32(value);
-                        return Utils.ToJson(new { ok = true });
+                        return Json.Serialize(new { ok = true });
                     case CheckBox cbx when action == "toggle":
                         cbx.Checked = !cbx.Checked;
-                        return Utils.ToJson(new { ok = true, @checked = cbx.Checked });
+                        return Json.Serialize(new { ok = true, @checked = cbx.Checked });
                     case CheckBox cbx2 when action == "check":
                         cbx2.Checked = Convert.ToBoolean(value);
-                        return Utils.ToJson(new { ok = true, @checked = cbx2.Checked });
+                        return Json.Serialize(new { ok = true, @checked = cbx2.Checked });
                     case NumericUpDown nud when action == "setvalue":
                         nud.Value = Convert.ToDecimal(value);
-                        return Utils.ToJson(new { ok = true });
+                        return Json.Serialize(new { ok = true });
                     case PropertyGrid pg when action == "rows":
                         return ReadPropertyGridRows(pg);
                     default:
-                        return Utils.ToJson(new { ok = false, err = $"unsupported action '{action}' on {ctrl.GetType().Name}" });
+                        return Json.Serialize(new { ok = false, err = $"unsupported action '{action}' on {ctrl.GetType().Name}" });
                 }
             }
             catch (Exception ex)
             {
-                return Utils.ToJson(new { ok = false, err = ex.Message });
+                return Json.Serialize(new { ok = false, err = ex.Message });
             }
         }
 
@@ -280,11 +280,11 @@ namespace Puppet.Core.WinForms
             {
                 var grid = pg.Controls.Cast<Control>()
                     .FirstOrDefault(c => c.GetType().Name == "PropertyGridView");
-                if (grid == null) return Utils.ToJson(new { ok = false, err = "PropertyGridView not found" });
+                if (grid == null) return Json.Serialize(new { ok = false, err = "PropertyGridView not found" });
 
                 var getEntry = FindMethod(grid.GetType(), "GetGridEntryFromRow", typeof(int));
                 if (getEntry == null)
-                    return Utils.ToJson(new { ok = false, err = "GetGridEntryFromRow not found (WinForms internals changed)" });
+                    return Json.Serialize(new { ok = false, err = "GetGridEntryFromRow not found (WinForms internals changed)" });
 
                 var rows = new List<object>();
                 for (int i = 0; i < 500; i++)
@@ -315,11 +315,11 @@ namespace Puppet.Core.WinForms
                         standardValues = values?.Select(v => TextOf(entryType, entry, v)).ToArray()
                     });
                 }
-                return Utils.ToJson(new { ok = true, rows });
+                return Json.Serialize(new { ok = true, rows });
             }
             catch (Exception ex)
             {
-                return Utils.ToJson(new { ok = false, err = ex.InnerException?.Message ?? ex.Message });
+                return Json.Serialize(new { ok = false, err = ex.InnerException?.Message ?? ex.Message });
             }
         }
 

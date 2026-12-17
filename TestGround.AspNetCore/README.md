@@ -34,7 +34,7 @@ finally { $env:PUPPET_TESTGROUND_KEY = $null }
 - 应用原生 Kestrel 固定回环 `127.0.0.1:19204`，提供 HTML 和普通 API。
 - 既有 PuppetWebServer 独立监听回环 `127.0.0.1:19104`，注册名 `Inventory`。
 - 两个服务器同进程共享服务，不需要请求适配器；不是通过 HTTP 同步两份数据。端口冲突应先停止占用进程，不回退到通配地址。
-- 未来确需同端口时才实现 Kestrel HttpContext 到 Wima.Web.WebRequest 的适配，之后调用 PuppetWebHandler.TryHandle；不能直接传入不兼容的请求对象。
+- 未来确需同端口时才实现 Kestrel HttpContext 到 Puppet.Core.Web.WebRequest 的适配，之后调用 PuppetWebHandler.TryHandle；不能直接传入不兼容的请求对象。
 
 ## 普通 API
 

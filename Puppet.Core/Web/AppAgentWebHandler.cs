@@ -5,7 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Puppet.Core.AppAgent;
-using Wima.Web;
+using Puppet.Core.Web;
 
 namespace Puppet.Core.Web
 {

@@ -1,15 +1,15 @@
+using System.Text;
+using Puppet.Core.Hub;
 using Wima.Log;
-using Wima.Web;
-using Wima.Web.Engine;
 
 namespace Puppet.Core.Web
 {
     /// <summary>
     /// 内建 Web 服务器（模式 B/C）。
-    /// 继承 WebServerBase，仅处理 /agent/* 端点和 /ping，不提供静态文件服务。
-    /// 与 Host 原生 WebServerBase 子类共享 PuppetRegistry（静态字段）。
+    /// 继承 PuppetHttpServer：仅处理 /agent/*、/appagent/*、/mcp 与 /ping 端点，不提供静态文件服务。
+    /// 与宿主原生 Web 服务器共享 PuppetRegistry（静态字段）。
     /// </summary>
-    public sealed class PuppetWebServer : WebServerBase, IPuppet
+    public sealed class PuppetWebServer : PuppetHttpServer, IPuppet
     {
         /// <summary>默认监听端口（避免与常见 80/8080 冲突）</summary>
         public const string DEFAULT_ENDPOINT = "0.0.0.0:9090";
@@ -52,7 +52,7 @@ namespace Puppet.Core.Web
             if (!string.Equals(actual, listenEp, StringComparison.Ordinal))
                 LogMan.Warn($"Puppet 监听端口被占用，改用 {actual}（配置：{listenEp}）。");
 
-            var ok = StartWebEngine(actual, Wima.Web.WebEngine.Kestrel, reuseAddress: true);
+            var ok = StartWebEngine(actual, reuseAddress: true);
             Endpoint = ok ? actual : null;
             if (ok && _appAgentRuntime != null)
                 _appAgentRuntime.Bind(EndpointBinder.TryParse(actual, out _, out var port) ? port : 9090);
@@ -89,9 +89,9 @@ namespace Puppet.Core.Web
         /// 不经过 WebEngine。A 面（/agent/*）与 B 面（/appagent/*）与外部 HTTP 完全同一条路径。
         /// 无需 Start/Bind，也不依赖端口、回环网络或本地档案文件。
         /// </summary>
-        public Hub.PuppetHub Hub => _hub ??= new Hub.PuppetHub(this);
+        public PuppetHub Hub => _hub ??= new PuppetHub(this);
 
-        private Hub.PuppetHub _hub;
+        private PuppetHub _hub;
 
         /// <summary>面向 B 运行时（UseAppAgent 时创建；null = 未启用）</summary>
         internal AppAgent.AppAgentRuntime AppAgent => _appAgentRuntime;
@@ -100,7 +100,7 @@ namespace Puppet.Core.Web
         public override WebResponse ProcessWebRequest(WebRequest req)
         {
             // 内部 Hub 调用单独计数（不影响现有 endpoint 统计口径）
-            if (req.Headers?[global::Puppet.Core.Hub.PuppetHub.LocalHeader] == "1")
+            if (req.Headers?[PuppetHub.LocalHeader] == "1")
                 Usage.PuppetUsage.Track("hub-local", $"{req.Method} {req.Path}");
 
             base.ProcessWebRequest(req);

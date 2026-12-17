@@ -1,6 +1,6 @@
 using System;
 using System.Text;
-using Wima.Web;
+using Puppet.Core.Web;
 
 namespace Puppet.Core.WinForms
 {

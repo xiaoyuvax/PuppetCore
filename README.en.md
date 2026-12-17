@@ -75,7 +75,7 @@ dotnet add package Puppet.Core --source https://api.nuget.org/v3/index.json
 
 After installation, read the guide under "Documentation" below and add the read entry to the host project's `AGENTS.md`.
 
-Target framework: net8.0 / net9.0 / net10.0. A host implements `IPuppet` (3 properties) to become discoverable and controllable by agents.
+Target framework: net9.0 / net10.0. A host implements `IPuppet` (3 properties) to become discoverable and controllable by agents.
 
 **Built-in server** (host has no web server):
 
@@ -90,7 +90,7 @@ new PuppetWebServer().Start("0.0.0.0:9090");
 new PuppetWebServer().UseFormControls().Start("0.0.0.0:9090");
 ```
 
-**Inject into an existing server** (host already subclasses `WebServerBase`): implement `IPuppet`, call `this.Register()` in the constructor, and invoke `PuppetWebHandler.TryHandle(ref req)` inside `ProcessWebRequest`.
+**Inject into an existing server** (host already subclasses `PuppetHttpServer`): implement `IPuppet`, call `this.Register()` in the constructor, and invoke `PuppetWebHandler.TryHandle(ref req)` inside `ProcessWebRequest`.
 
 ### Endpoints
 

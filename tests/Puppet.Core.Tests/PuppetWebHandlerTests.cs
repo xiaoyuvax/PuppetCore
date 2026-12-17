@@ -3,7 +3,6 @@ using System.Text;
 using Newtonsoft.Json.Linq;
 using Puppet.Core.Extentions;
 using Puppet.Core.Web;
-using Wima.Web;
 using Xunit;
 
 namespace Puppet.Core.Tests

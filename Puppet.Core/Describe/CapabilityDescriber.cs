@@ -1,7 +1,6 @@
 using System.Reflection;
 using System.Text;
 using Puppet.Core.AppAgent;
-using Wima.Core;
 
 namespace Puppet.Core.Describe
 {

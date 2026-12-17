@@ -75,7 +75,7 @@ dotnet add package Puppet.Core --source https://api.nuget.org/v3/index.json
 
 安装后请先阅读下方“文档”中的指南，并将读取入口写入宿主工程的 `AGENTS.md`。
 
-目标框架：net8.0 / net9.0 / net10.0。宿主程序实现 `IPuppet`（3 个属性），即可被 Agent 发现与操控。
+目标框架：net9.0 / net10.0。宿主程序实现 `IPuppet`（3 个属性），即可被 Agent 发现与操控。
 
 **内建服务器**（宿主无 Web 服务器）：
 
@@ -90,7 +90,7 @@ new PuppetWebServer().Start("0.0.0.0:9090");
 new PuppetWebServer().UseFormControls().Start("0.0.0.0:9090");
 ```
 
-**注入已有服务器**（宿主已有 `WebServerBase` 子类）：实现 `IPuppet`，构造时 `this.Register()`，并在 `ProcessWebRequest` 中调用 `PuppetWebHandler.TryHandle(ref req)`。
+**注入已有服务器**（宿主已有 `PuppetHttpServer` 子类）：实现 `IPuppet`，构造时 `this.Register()`，并在 `ProcessWebRequest` 中调用 `PuppetWebHandler.TryHandle(ref req)`。
 
 ### 端点一览
 
