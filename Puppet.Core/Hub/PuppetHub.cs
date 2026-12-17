@@ -106,8 +106,8 @@ namespace Puppet.Core.Hub
 
             if (body != null)
             {
-                // System.Text.Json：与宿主既有 HTTP payload 路径一致（JsonElement 等类型可直接序列化）
-                var json = Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(body));
+                // 统一走 Serialization.Json：托管模式是 STJ，NativeAOT 模式是手写写出器
+                var json = Encoding.UTF8.GetBytes(Serialization.Json.Serialize(body));
                 req.InputStream = new MemoryStream(json);
                 req.Headers["Content-Type"] = "application/json; charset=utf-8";
             }
@@ -127,7 +127,8 @@ namespace Puppet.Core.Hub
         private static void FillQuery(NameValueCollection queries, object query)
         {
             if (query == null) return;
-            if (JsonSerializer.SerializeToNode(query, Serialization.Json.Compact) is not JsonObject obj) return;
+            // 走 Serialization.Json 以兼容 NativeAOT（STJ 的 SerializeToNode 走反射转换器）
+            if (JsonNode.Parse(Serialization.Json.Serialize(query, Serialization.Json.Compact)) is not JsonObject obj) return;
             foreach (var p in obj)
             {
                 if (p.Value == null) continue;

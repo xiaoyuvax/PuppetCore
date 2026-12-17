@@ -27,6 +27,9 @@ namespace Puppet.Core.Serialization
             };
         }
 
+        /// <summary>AotJsonWriter 复用同一份「简单类型」判据，避免两条序列化路径判定不一致。</summary>
+        internal static bool IsSimpleType(Type type) => IsSimpleSerializableType(type);
+
         private static void Apply(JsonTypeInfo info, HashSet<string> include, HashSet<string> exclude, Type rootType)
         {
             if (info.Kind != JsonTypeInfoKind.Object) return;
@@ -84,6 +87,40 @@ namespace Puppet.Core.Serialization
             if (type == typeof(Guid) || type == typeof(Uri)) return true;
             var underlying = Nullable.GetUnderlyingType(type);
             return underlying != null && IsSimpleSerializableType(underlying);
+        }
+    }
+
+    /// <summary>
+    /// AgentJsonFilter 的过滤规则本体：STJ 路径（托管）与 AotJsonWriter 路径（NativeAOT）共用同一份判据，
+    /// 避免两侧过滤语义漂移（GetState 的 include/exclude/全量简单类型/WinForms 基类跳过）。
+    /// </summary>
+    public sealed class AgentJsonRules
+    {
+        public HashSet<string> Include { get; init; }
+        public HashSet<string> Exclude { get; init; }
+        public Type RootType { get; init; }
+
+        public static AgentJsonRules Create(string[] include, string[] exclude, Type rootType) => new()
+        {
+            Include = include?.Length > 0 ? new HashSet<string>(include, StringComparer.OrdinalIgnoreCase) : null,
+            Exclude = exclude?.Length > 0 ? new HashSet<string>(exclude, StringComparer.OrdinalIgnoreCase) : null,
+            RootType = rootType
+        };
+
+        /// <summary>与 AgentJsonFilter.Apply 同一套跳过判据（name 为序列化后的属性名）。</summary>
+        public bool Skip(MemberInfo member, string name, Type propertyType)
+        {
+            if (member?.GetCustomAttribute<PuppetIgnoreAttribute>() != null) return true;
+
+            if (RootType != null && member?.DeclaringType != null && member.DeclaringType != RootType
+                && (member.DeclaringType.Namespace == "System.Windows.Forms"
+                    || member.DeclaringType.Namespace == "System.ComponentModel"))
+                return true;
+
+            if (Include == null && !AgentJsonFilter.IsSimpleType(propertyType)) return true;
+            if (Include != null && !Include.Contains(name)) return true;
+            if (Exclude != null && Exclude.Contains(name)) return true;
+            return false;
         }
     }
 }

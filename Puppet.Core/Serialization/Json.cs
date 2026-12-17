@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -30,13 +31,51 @@ namespace Puppet.Core.Serialization
             DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
         };
 
-        public static string Serialize(object value, JsonSerializerOptions options = null)
-            => JsonSerializer.Serialize(value, options ?? Compact);
+        public static string Serialize(object value, JsonSerializerOptions options = null, AgentJsonRules rules = null)
+        {
+            options ??= Compact;
+            // NativeAOT 不生成 STJ 反射转换器的原生代码：改走手写写出器（Puppet.Core.Serialization.AotJsonWriter）。
+            if (!System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
+                return AotJsonWriter.Write(value, options, rules);
+            return JsonSerializer.Serialize(value, options);
+        }
 
         public static string SerializeIndented(object value) => Serialize(value, Indented);
 
+        /// <summary>
+        /// 写进调用方给的 <see cref="Utf8JsonWriter"/>（池化缓冲等路径）：AOT 下同样避开 STJ 反射转换器。
+        /// 注意：AOT 分支不经过 STJ 的流式优化，调用方的池化只省了最后一步 ToArray。
+        /// </summary>
+        public static void Serialize(Utf8JsonWriter writer, object value, JsonSerializerOptions options = null,
+            AgentJsonRules rules = null)
+        {
+            options ??= Compact;
+            if (!System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
+            {
+                AotJsonWriter.WriteTo(writer, value, options, rules);
+                return;
+            }
+            JsonSerializer.Serialize(writer, value, options);
+        }
+
+        /// <summary>响应体字节（AOT 安全版）：托管模式直接走 STJ 的字节重载，不做字符串往返。</summary>
+        public static byte[] SerializeToUtf8Bytes(object value, JsonSerializerOptions options = null,
+            AgentJsonRules rules = null)
+        {
+            options ??= Compact;
+            if (!System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
+                return Encoding.UTF8.GetBytes(AotJsonWriter.Write(value, options, rules));
+            return JsonSerializer.SerializeToUtf8Bytes(value, options);
+        }
+
         public static T Deserialize<T>(string json, JsonSerializerOptions options = null)
-            => JsonSerializer.Deserialize<T>(json, options ?? Compact);
+        {
+            options ??= Compact;
+            // NativeAOT 下 STJ 反射转换器缺原生代码（含 Nullable<decimal> 成员的 DTO 实测抛 NotSupportedException）
+            if (!System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
+                return AotJsonReader.Read<T>(json, options);
+            return JsonSerializer.Deserialize<T>(json, options);
+        }
 
         public static JsonNode Parse(string json)
         {
@@ -62,10 +101,22 @@ namespace Puppet.Core.Serialization
     public static class JsonNodeExtensions
     {
         public static T ToObject<T>(this JsonNode node, JsonSerializerOptions options = null)
-            => node == null ? default : JsonSerializer.Deserialize<T>(node, options ?? Json.Compact);
+        {
+            if (node == null) return default;
+            options ??= Json.Compact;
+            if (!System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
+                return AotJsonReader.Read<T>(node.ToJsonString(), options);
+            return JsonSerializer.Deserialize<T>(node, options);
+        }
 
         public static object ToObject(this JsonNode node, Type type, JsonSerializerOptions options = null)
-            => node == null ? null : JsonSerializer.Deserialize(node, type, options ?? Json.Compact);
+        {
+            if (node == null) return null;
+            options ??= Json.Compact;
+            if (!System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
+                return AotJsonReader.ReadText(node.ToJsonString(), type, options);
+            return JsonSerializer.Deserialize(node, type, options);
+        }
     }
 
     /// <summary>

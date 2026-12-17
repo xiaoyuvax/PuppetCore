@@ -52,11 +52,13 @@ namespace Puppet.Core.Extentions
             {
                 TypeInfoResolver = AgentJsonFilter.Resolver(include, exclude, target.GetType())
             };
+            // 过滤规则同时交给 AOT 手写写出器（托管模式忽略它，仍由上面的 Resolver 生效）
+            var rules = AgentJsonRules.Create(include, exclude, target.GetType());
 
             string json;
             try
             {
-                json = (string)RunOnUi(target, () => Json.Serialize(target, options));
+                json = (string)RunOnUi(target, () => Json.Serialize(target, options, rules));
             }
             catch (Exception ex) { return ToAgentJson(new { ok = false, err = ex.Message }); }
 
