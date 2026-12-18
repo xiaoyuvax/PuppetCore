@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text;
 using Puppet.Core.AppAgent;
@@ -49,7 +50,9 @@ namespace Puppet.Core.Describe
         }
 
         /// <summary>为属性描述填充当前值：只读 + 简单类型 + 限 80 个；单个属性异常不影响整体。</summary>
-        private static void FillPropertyValues(IPuppet target, Type type, List<PropertyDesc> props)
+        private static void FillPropertyValues(IPuppet target,
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties)]
+            Type type, List<PropertyDesc> props)
         {
             foreach (var p in props.Where(x => x.CanRead).Take(80))
             {
@@ -79,7 +82,9 @@ namespace Puppet.Core.Describe
             return underlying != null && IsSimple(underlying);
         }
 
-        private static List<PropertyDesc> EnumerateProperties(Type type, bool own)
+        private static List<PropertyDesc> EnumerateProperties(
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties)]
+            Type type, bool own)
         {
             var ownFlag = own ? BindingFlags.DeclaredOnly : BindingFlags.Default;
             var publicProps = type.GetProperties(BindingFlags.Public | BindingFlags.Instance | ownFlag)
@@ -103,7 +108,9 @@ namespace Puppet.Core.Describe
                 }).ToList();
         }
 
-        private static List<MethodDesc> EnumerateMethods(Type type)
+        private static List<MethodDesc> EnumerateMethods(
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)]
+            Type type)
         {
             var publicMethods = type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
                 .Where(m => !m.IsSpecialName && m.GetCustomAttribute<PuppetIgnoreAttribute>() == null);
@@ -137,7 +144,9 @@ namespace Puppet.Core.Describe
                 }).ToList();
         }
 
-        private static List<FieldDesc> EnumerateFields(Type type, bool own)
+        private static List<FieldDesc> EnumerateFields(
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields)]
+            Type type, bool own)
         {
             var ownFlag = own ? BindingFlags.DeclaredOnly : BindingFlags.Default;
             var publicFields = type.GetFields(BindingFlags.Public | BindingFlags.Instance | ownFlag)
@@ -160,7 +169,13 @@ namespace Puppet.Core.Describe
                 }).ToList();
         }
 
-        private static List<HintDesc> EnumerateHints(Type type)
+        private static List<HintDesc> EnumerateHints(
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods
+                | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties
+                | DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields
+                | DynamicallyAccessedMemberTypes.PublicEvents | DynamicallyAccessedMemberTypes.NonPublicEvents
+                | DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors)]
+            Type type)
         {
             var hints = new List<HintDesc>();
 

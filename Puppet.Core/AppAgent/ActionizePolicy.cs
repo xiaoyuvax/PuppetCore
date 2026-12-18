@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -28,7 +29,10 @@ namespace Puppet.Core.AppAgent
         /// instance 非空时，若该实例具备 UI 能力（平台包注入的解析器判定），追加「UI 基础 action」
         /// （移动/缩放/可见性/窗口态/关闭等，见 PuppetUiActions）；宿主已声明的同名 action 优先，不重复。
         /// </summary>
-        public static (List<ActionMember> Actions, List<StateMember> States) Scan(Type type, object instance = null)
+        public static (List<ActionMember> Actions, List<StateMember> States) Scan(
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods
+                | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties)]
+            Type type, object instance = null)
         {
             var actions = new List<ActionMember>();
             var states = new List<StateMember>();

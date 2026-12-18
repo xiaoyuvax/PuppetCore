@@ -327,6 +327,24 @@ var file = plan.Run();
 本框架默认使用**内建 Web 服务器**（`PuppetHttpServer`/`PuppetWebServer`，底层 Kestrel 引擎），端点入口参数类型（`WebRequest`/`WebResponse`）由本库自带的 `Puppet.Core.Web` 命名空间提供，不再依赖外部库。
 若宿主改用**外部 Web 服务器**（如 Kestrel/ASP.NET），外部框架的请求对象与本框架的 `WebRequest` 类型不同，**必须做对应的类型包装**才能交给框架内的处理过程（`PuppetWebHandler.TryHandle`）。否则端点无法正常读取 `Path`/`Queries`/`Headers`/`InputStream`。
 
+### 从 Wima.Web.Engine 迁移
+
+`PuppetWebServer` 现在继承自本库自带的 `PuppetHttpServer`（`Puppet.Core.Web`），不再继承外部库 `Wima.Web.Engine.WebServerBase`。原来从 `WebServerBase` 得到的成员分两类：
+
+**已保留（PuppetHttpServer 提供）**
+- Kestrel 引擎生命周期：`StartWebEngine` / `StopWebEngine` / `WebEngine` / `IsRunning` / `StatusText` / `LastWebServerActiveTime`
+- 公共响应头与开关：`AllowCompression` / `AllowCrossDomain` / `AllowHealthCheckPing`（`UseCompression()` / `UseCrossDomain()` / `UseHealthCheckPing()`）
+- 请求瀑布入口 `ProcessWebRequest`：补公共头、压缩、跨域预检（OPTIONS→204）、健康检查（`/ping`→200）
+- 命名与日志：`InstanceName`、`LogMan`、`UpdateActiveTime()`
+
+**原 Wima.Web.Engine 的能力 —— 未移植**
+- 静态文件服务：`WWWRoot`、`AllowDefaultIndex`、`ProcessFileRequest`（默认页 / 目录索引 / 文件输出）
+- HTTPS：`WebServerUseHttps`（证书配置、TLS 监听）
+- 响应体打包：`WebApiResponseBuilder`、NHttp / MemoryPack 响应体
+- `Puppet` 内建服务器只服务 `/agent/*`、`/appagent/*`、`/mcp` 与 `/ping`，**不提供静态文件 / 默认页 / HTTPS**。
+
+宿主若需要静态文件、默认页或 HTTPS，**请自行保留原来对 `Wima.Web.Engine.WebServerBase` 的子类**（静态文件等能力留在子类里），只在它的 `ProcessWebRequest` 里注入 `PuppetWebHandler.TryHandle`（模式 A）或 `PuppetWebServer.UseHandler` 挂到内建服务器，不要把静态文件需求指望在 `PuppetWebServer` 上。
+
 ## 多 Agent 协调机制
 
 ### 三大注册表职责对比

@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Diagnostics.CodeAnalysis;
 using Puppet.Core.Serialization;
 using Puppet.Core.Usage;
 
@@ -190,7 +191,9 @@ namespace Puppet.Core.Extentions
         /// 查找规则：public 优先；无 public 同名方法时回退非 public（private/protected），仅 [PuppetIgnore] 排除。
         /// 访问不改变成员可访问性修饰符；[PuppetExpose] 只影响 /agent/describe 的广告可见度，不参与访问裁决。
         /// </summary>
-        private static MethodInfo ResolveMethod(Type type, string methodName, object[] args)
+        private static MethodInfo ResolveMethod(
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)]
+            Type type, string methodName, object[] args)
         {
             // 1. 优先 public
             var publicCandidates = type.GetMethods(BindingFlags.Public | BindingFlags.Instance)
@@ -223,7 +226,9 @@ namespace Puppet.Core.Extentions
         /// 解析实例属性（跳过 [PuppetIgnore]）。
         /// 查找规则：public 优先；无 public 时回退非 public（未标 [PuppetIgnore] 即可访问）。
         /// </summary>
-        private static PropertyInfo ResolveProperty(Type type, string propName)
+        private static PropertyInfo ResolveProperty(
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties)]
+            Type type, string propName)
         {
             // 1. public 优先
             var prop = type.GetProperty(propName, BindingFlags.Public | BindingFlags.Instance);
@@ -266,7 +271,10 @@ namespace Puppet.Core.Extentions
         /// 查找规则：public 优先；无 public 时回退非 public（属性与字段同等对待），仅 [PuppetIgnore] 排除。
         /// 访问不改变成员可访问性修饰符；[PuppetExpose] 只影响 /agent/describe 的广告可见度，不参与访问裁决。
         /// </summary>
-        private static MemberAccessor ResolveMember(Type type, string memberName)
+        private static MemberAccessor ResolveMember(
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties
+                | DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields)]
+            Type type, string memberName)
         {
             // 1. public 属性优先
             var prop = type.GetProperty(memberName, BindingFlags.Public | BindingFlags.Instance);
@@ -296,7 +304,10 @@ namespace Puppet.Core.Extentions
         /// 解析路径中的单个段（支持 name[index] 索引语法）。
         /// 支持 IList&lt;T&gt;[int]、IList&lt;T&gt;[string]、Dictionary&lt;string,T&gt;[string]、Array[int]。
         /// </summary>
-        private static (object value, Type type, string error) ResolvePathPart(object current, Type type, string part)
+        private static (object value, Type type, string error) ResolvePathPart(object current,
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties
+                | DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields)]
+            Type type, string part)
         {
             // 检查是否含索引器 name[index]
             var bracketStart = part.IndexOf('[');
@@ -334,7 +345,10 @@ namespace Puppet.Core.Extentions
         /// 支持：IList&lt;T&gt;[int]、IList&lt;T&gt;[string]、Dictionary&lt;string,T&gt;[string]、Array[int]、
         ///       IList&lt;T&gt;[string]（按 ToString 匹配元素属性）。
         /// </summary>
-        private static (object value, Type type, string error) ResolveIndex(object collection, Type type, string indexStr)
+        private static (object value, Type type, string error) ResolveIndex(object collection,
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties
+                | DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)]
+            Type type, string indexStr)
         {
             // IList<T>[int]
             if (collection is System.Collections.IList list)
@@ -625,13 +639,19 @@ namespace Puppet.Core.Extentions
         }
 
         /// <summary>类型可读成员名（只取名字，不调 getter，避免跨线程访问/副作用）。优先本类型声明，最多 12 个。</summary>
-        private static string[] MemberNames(Type type)
+        private static string[] MemberNames(
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties
+                | DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields)]
+            Type type)
         {
             if (type == null) return Array.Empty<string>();
             var names = Declared(type, true);
             return names.Length > 0 ? names : Declared(type, false);
 
-            static string[] Declared(Type t, bool own)
+            static string[] Declared(
+                [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties
+                    | DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields)]
+                Type t, bool own)
             {
                 const BindingFlags Own = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
                 var flags = own ? Own : BindingFlags.Public | BindingFlags.Instance;
@@ -649,7 +669,9 @@ namespace Puppet.Core.Extentions
         }
 
         /// <summary>方法名未命中时的候选（声明名 ≠ C# 方法名的头号陷阱：ActXxx vs Xxx）。取含包含关系的最近 8 个。</summary>
-        private static string[] SuggestMethods(Type type, string methodName)
+        private static string[] SuggestMethods(
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.NonPublicMethods)]
+            Type type, string methodName)
         {
             if (string.IsNullOrEmpty(methodName)) return Array.Empty<string>();
             return type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
