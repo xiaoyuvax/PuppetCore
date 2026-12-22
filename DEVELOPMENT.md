@@ -85,6 +85,19 @@ new PuppetWebServer().UseFormControls().Start("0.0.0.0:9090");
 
 `/agent/control` 覆盖 **Control 树 + ToolStripItem**：工具栏按钮、菜单项、下拉子项都不是 `Control`，纯控件树遍历不到（1.4.x 起一并进 `GET /agent/control` 的 `controls` 列表，可 `action=click`/`gettext`；`[PuppetIgnore]` 对条目同样生效）。控件名即 Designer 字段名。
 
+**辅助 UI 根节点**：脱离 Form 控件树的 surface（如托盘 `NotifyIcon.ContextMenuStrip`）可由宿主显式注册，关闭时释放注册句柄：
+
+```csharp
+IDisposable trayMenuRoot = form.RegisterAuxiliaryUiRoot("trayMenu", notifyIcon.ContextMenuStrip);
+```
+
+- `GET /agent/control/roots?name=<Form>` 列出已注册根节点及可见状态/边界。
+- `GET /agent/control?name=<Form>&root=trayMenu` 描述该根与其 Control / ToolStripItem 子项；加 `ctrl=<name>` 读取单项。
+- `POST /agent/control?name=<Form>&root=trayMenu&ctrl=<name>&action=click` 操作具名子项；省略 `ctrl` 指向根本身。
+- `GET /agent/control/capture?name=<Form>&root=trayMenu` 用 WinForms `DrawToBitmap` 返回该根自身 PNG，不读取桌面。
+
+注册是显式且按 owner Form 隔离的；不改变既有控件树枚举，也不自动扫描任意弹窗。ToolStripItem 若要通过 `ctrl` 稳定操作，宿主应设置唯一 `Name`。
+
 `PropertyGrid` 额外支持 `POST /agent/control?...&ctrl=<网格>&action=rows`：按行导出 `label`/`property`/`type`/`value`/`display`/`standardValues`，其中 `display` 与 `standardValues` 走 `GridEntry.GetPropertyTextValue`，与下拉列表实际显示的文本同源——用于验证"这个属性可调哪些值"，无需真实点开列表（`PropertyGridView.PopupEditor` 会进 `DoModalLoop` 模态循环，且列表是独立顶层窗口，`CaptureAction` 的 `DrawToBitmap` 截不到）。
 
 其他自定义端点用 `UseHandler(req => myHandler.TryHandle(ref req))` 挂接（先于内建 `/agent/*` 执行）。

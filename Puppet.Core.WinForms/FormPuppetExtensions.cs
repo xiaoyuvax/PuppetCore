@@ -43,6 +43,119 @@ namespace Puppet.Core.WinForms
             return Json.Serialize(new { ok = true, controls = controls.Concat(items) });
         }
 
+        /// <summary>Describe a registered UI root that is disconnected from the owner's Control tree.</summary>
+        public static string DescribeAuxiliaryUiRoot(this IPuppet form, string rootName)
+        {
+            if (form is not Control owner) return Json.Serialize(new { ok = false, err = "not a form" });
+            var root = PuppetAuxiliaryUiRoots.Resolve(owner, rootName);
+            if (root == null) return Json.Serialize(new { ok = false, err = "auxiliary root not found", root = rootName });
+            if (root.InvokeRequired)
+                return (string)root.Invoke(new Func<string>(() => DescribeAuxiliaryRootCore(rootName, root)));
+            return DescribeAuxiliaryRootCore(rootName, root);
+        }
+
+        /// <summary>List all auxiliary UI roots registered for a form.</summary>
+        public static string DescribeAuxiliaryUiRoots(this IPuppet form)
+        {
+            if (form is not Control owner) return Json.Serialize(new { ok = false, err = "not a form" });
+            var roots = PuppetAuxiliaryUiRoots.Snapshot(owner).Select(entry => RootState(entry.Name, entry.Root));
+            return Json.Serialize(new { ok = true, roots });
+        }
+
+        /// <summary>Read the registered auxiliary root or a named child control/menu item.</summary>
+        public static string GetAuxiliaryUiState(this IPuppet form, string rootName, string controlName = null)
+        {
+            if (form is not Control owner) return Json.Serialize(new { ok = false, err = "not a form" });
+            var root = PuppetAuxiliaryUiRoots.Resolve(owner, rootName);
+            if (root == null) return Json.Serialize(new { ok = false, err = "auxiliary root not found", root = rootName });
+            if (string.IsNullOrWhiteSpace(controlName))
+                return Json.Serialize(new { ok = true, root = RootState(rootName, root) });
+            return GetControlStateFromRoot(root, controlName);
+        }
+
+        /// <summary>Operate on a named control or ToolStripItem in a registered auxiliary root.</summary>
+        public static string InvokeAuxiliaryUiControl(this IPuppet form, string rootName, string controlName,
+            string action, object value = null)
+        {
+            if (form is not Control owner) return Json.Serialize(new { ok = false, err = "not a form" });
+            var root = PuppetAuxiliaryUiRoots.Resolve(owner, rootName);
+            if (root == null) return Json.Serialize(new { ok = false, err = "auxiliary root not found", root = rootName });
+            if (root.InvokeRequired)
+                return (string)root.Invoke(new Func<string>(() => InvokeControlFromRoot(root, controlName, action, value)));
+            return InvokeControlFromRoot(root, controlName, action, value);
+        }
+
+        /// <summary>Capture a registered auxiliary root with the WinForms control renderer, not the desktop.</summary>
+        public static byte[] CaptureAuxiliaryUiRoot(this IPuppet form, string rootName)
+        {
+            if (form is not Control owner) throw new InvalidOperationException("not a form");
+            var root = PuppetAuxiliaryUiRoots.Resolve(owner, rootName)
+                ?? throw new InvalidOperationException("auxiliary root not found");
+            if (root.InvokeRequired)
+                return (byte[])root.Invoke(new Func<byte[]>(() => CaptureControl(root)));
+            return CaptureControl(root);
+        }
+
+        private static string DescribeAuxiliaryRootCore(string name, Control root)
+        {
+            var controls = WalkControlTree(root).Select(c => new
+            {
+                name = c.Name, text = c.Text, type = c.GetType().Name, enabled = c.Enabled, visible = c.Visible,
+                bounds = new { x = c.Bounds.X, y = c.Bounds.Y, w = c.Bounds.Width, h = c.Bounds.Height },
+                capabilities = GetControlCapabilities(c)
+            });
+            var items = WalkToolStripItems(root, root).Select(i => new
+            {
+                name = i.Name, text = i.Text, type = i.GetType().Name, enabled = i.Enabled, visible = i.Visible,
+                bounds = new { x = i.Bounds.X, y = i.Bounds.Y, w = i.Bounds.Width, h = i.Bounds.Height },
+                capabilities = GetItemCapabilities(i)
+            });
+            return Json.Serialize(new { ok = true, root = RootState(name, root), controls = controls.Concat(items) });
+        }
+
+        private static object RootState(string name, Control root) => new
+        {
+            name, text = root.Text, type = root.GetType().Name, enabled = root.Enabled, visible = root.Visible,
+            bounds = new { x = root.Bounds.X, y = root.Bounds.Y, w = root.Bounds.Width, h = root.Bounds.Height }
+        };
+
+        private static string GetControlStateFromRoot(Control root, string controlName)
+        {
+            var ctrl = FindControl(root, controlName);
+            if (ctrl != null)
+                return Json.Serialize(new { ok = true, name = ctrl.Name, text = ctrl.Text, type = ctrl.GetType().Name,
+                    enabled = ctrl.Enabled, visible = ctrl.Visible,
+                    bounds = new { x = ctrl.Bounds.X, y = ctrl.Bounds.Y, w = ctrl.Bounds.Width, h = ctrl.Bounds.Height } });
+            var item = FindToolStripItem(root, root, controlName);
+            return item == null
+                ? Json.Serialize(new { ok = false, err = "control not found" })
+                : Json.Serialize(new { ok = true, name = item.Name, text = item.Text, type = item.GetType().Name,
+                    enabled = item.Enabled, visible = item.Visible, checkedState = CheckedStateOf(item) });
+        }
+
+        private static string InvokeControlFromRoot(Control root, string controlName, string action, object value)
+        {
+            if (string.IsNullOrWhiteSpace(controlName))
+                return InvokeControlCore(root, action, value);
+            var ctrl = FindControl(root, controlName);
+            if (ctrl != null) return InvokeControlCore(ctrl, action, value);
+            var item = FindToolStripItem(root, root, controlName);
+            return item == null
+                ? Json.Serialize(new { ok = false, err = "control not found" })
+                : InvokeToolStripItemCore(item, action);
+        }
+
+        private static byte[] CaptureControl(Control control)
+        {
+            if (control.Width <= 0 || control.Height <= 0)
+                throw new InvalidOperationException("control size is empty");
+            using var bitmap = new Bitmap(control.Width, control.Height);
+            control.DrawToBitmap(bitmap, new Rectangle(0, 0, control.Width, control.Height));
+            using var stream = new MemoryStream();
+            bitmap.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+            return stream.ToArray();
+        }
+
         /// <summary>执行控件操作（Click/SetText/SelectIndex/Toggle/Rows 等）。
         /// 控件树找不到时回落到 ToolStripItem（工具栏按钮/菜单项都不是 Control，需单独寻址）。</summary>
         /// <param name="form">目标窗体</param>
@@ -117,6 +230,13 @@ namespace Puppet.Core.WinForms
         /// UserControl 自带工具栏时声明在 UserControl 上）。</summary>
         private static IEnumerable<ToolStripItem> WalkToolStripItems(Control root, Control parent)
         {
+            if (parent is ToolStrip rootStrip)
+                foreach (ToolStripItem item in rootStrip.Items)
+                {
+                    if (IsPuppetIgnored(root, rootStrip, item)) continue;
+                    yield return item;
+                    foreach (var child in WalkToolStripItemChildren(item)) yield return child;
+                }
             foreach (Control c in parent.Controls)
             {
                 if (c is ToolStrip ts)
@@ -186,6 +306,10 @@ namespace Puppet.Core.WinForms
         /// <summary>在所有 ToolStrip 容器里递归查找条目（工具栏按钮/菜单项/下拉子项），找不到返回 null</summary>
         private static ToolStripItem FindToolStripItem(Control root, Control parent, string name)
         {
+            if (parent is ToolStrip rootStrip)
+                foreach (ToolStripItem item in rootStrip.Items)
+                    if (FindToolStripItemRecursive(item, name) is ToolStripItem hit && !IsPuppetIgnored(root, rootStrip, hit))
+                        return hit;
             foreach (Control c in parent.Controls)
             {
                 if (c is ToolStrip ts)

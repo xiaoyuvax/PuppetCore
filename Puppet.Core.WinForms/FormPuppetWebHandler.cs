@@ -36,15 +36,39 @@ namespace Puppet.Core.WinForms
             { req.Response.SetStatus404(); return true; }
 
             var ctrl = req.Queries?["ctrl"];
+            var root = req.Queries?["root"];
+
+            if (req.Path == "/agent/control/capture" && req.Method == "GET")
+            {
+                if (string.IsNullOrWhiteSpace(root))
+                { req.Response.SetStatus404(); return true; }
+                try
+                {
+                    req.Response.Buffer = target.CaptureAuxiliaryUiRoot(root);
+                    req.Response.Headers.Set("Content-Type", "image/png");
+                }
+                catch
+                {
+                    req.Response.SetStatus404();
+                }
+                return true;
+            }
 
             switch (req.Path)
             {
+                case "/agent/control/roots" when req.Method == "GET":
+                    req.Response.Buffer = Encoding.UTF8.GetBytes(target.DescribeAuxiliaryUiRoots());
+                    break;
                 case "/agent/control" when req.Method == "GET":
                     {
                         if (string.IsNullOrEmpty(ctrl))
-                            req.Response.Buffer = Encoding.UTF8.GetBytes(target.DescribeControls());
+                            req.Response.Buffer = Encoding.UTF8.GetBytes(string.IsNullOrWhiteSpace(root)
+                                ? target.DescribeControls()
+                                : target.DescribeAuxiliaryUiRoot(root));
                         else
-                            req.Response.Buffer = Encoding.UTF8.GetBytes(target.GetControlState(ctrl));
+                            req.Response.Buffer = Encoding.UTF8.GetBytes(string.IsNullOrWhiteSpace(root)
+                                ? target.GetControlState(ctrl)
+                                : target.GetAuxiliaryUiState(root, ctrl));
                         break;
                     }
                 case "/agent/control" when req.Method == "POST":
@@ -53,7 +77,9 @@ namespace Puppet.Core.WinForms
                         var value = req.Queries?["value"];
                         Usage.PuppetUsage.Track($"control::{action}", $"{target.AgentInstanceName}.{ctrl}");
                         req.Response.Buffer = Encoding.UTF8.GetBytes(
-                            target.InvokeControl(ctrl, action, value));
+                            string.IsNullOrWhiteSpace(root)
+                                ? target.InvokeControl(ctrl, action, value)
+                                : target.InvokeAuxiliaryUiControl(root, ctrl, action, value));
                         break;
                     }
                 default:
